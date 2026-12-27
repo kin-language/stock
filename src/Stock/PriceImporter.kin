@@ -20,13 +20,13 @@ final class PriceImporter implements RowHandler<String | Decimal>
         };
     }
 
-    public function amount(String $text): Result<String, RegexFailure>
+    private function amount(String $text): Result<String, RegexFailure>
     {
         $currency = Regex::compile('^CHF | CHF$')?;
         return $currency->replace($text, '', limit: 1);
     }
 
-    public function stock(Decimal $price): Stock
+    private function stock(Decimal $price): Stock
     {
         return new Stock(price: $price, reorderAt: $this->policy->threshold(caseSize: $this->caseSize));
     }
