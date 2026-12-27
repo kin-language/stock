@@ -24,6 +24,7 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
                 DecimalParseFailure::InvalidDecimal => "Invalid price for {$code}: {$text}",
                 DecimalParseFailure::DecimalLimitExceeded => "Price exceeds decimal limits for {$code}",
             },
+            StockRejection::PriceMatchFailed($code, $failure) => "Could not match price for {$code}",
             StockRejection::UnknownSku($code) => "Unknown SKU: {$code}",
             StockRejection::InvalidQuantity($code, $qty) => "Invalid quantity for {$code}: {$qty}",
             StockRejection::InsufficientStock($code, $delta, $left) => shortage($code, $delta, $left, $caseSize),

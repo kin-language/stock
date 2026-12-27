@@ -2,7 +2,7 @@
 
 Start with [bin/stock.kin](bin/stock.kin). It imports prices, replays receipts and sales, then prints the [stock report](expected.txt).
 
-[`SkuRow<T>`](src/Stock/SkuRow.kin) pairs a product code with an immutable value. The [price importer](src/Stock/PriceImporter.kin) accepts Decimal values directly. Supplier text can be a plain amount, `CHF 6.90` or `1.25 CHF`. Only one exact currency label is removed before parsing. Rejections show the original text.
+[`SkuRow<T>`](src/Stock/SkuRow.kin) pairs a product code with an immutable value. The [price importer](src/Stock/PriceImporter.kin) accepts Decimal values directly. For `CHF 6.90` or `1.25 CHF`, `Regex::compile` and `find` capture the amount after or before a single `CHF` label. Plain text goes straight to `Decimal::tryParse` when the pattern misses. Malformed prices retain the original text, and regex failures have a separate rejection.
 
 The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row passed to `$book->post()`.
 
@@ -16,7 +16,7 @@ Bin assignments use `Map<String, ?Bin>`. A missing key selects the main bin. An 
 
 The report uses `splitFirst('/')` to separate the warehouse from the local bin. `(_, $localBin)` discards `Zürich` from `Zürich/B-12` and keeps `B-12`. Labels without a slash stay intact. The header and each row use `join` with a tab separator.
 
-With `kin` and `blood` on your path, run from the project root:
+Native regex builds need `g++`, `binutils` and `libre2-dev` on Debian. With `kin` and `blood` on your path, run from the project root:
 
 ```sh
 kin build bin/stock.kin

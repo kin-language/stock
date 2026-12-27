@@ -11,16 +11,22 @@ final class PriceImporter implements RowHandler<String | Decimal>
             return $book->put($row, $this->stock($value));
         }
 
-        $amount = $value;
-        if ($value->startsWith('CHF ')) {
-            $amount = $value->afterFirst(' ') ?? $value;
-        } else if ($value->endsWith(' CHF')) {
-            $amount = $value->beforeLast(' ') ?? $value;
-        }
+        return match ($this->amount($value)) {
+            Ok($amount) => match (Decimal::tryParse($amount)) {
+                Ok($parsed) => $book->put($row, $this->stock($parsed)),
+                Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $value, $reason)),
+            },
+            Err($failure) => $book->reject(StockRejection::PriceMatchFailed($row->sku, $failure)),
+        };
+    }
 
-        return match (Decimal::tryParse($amount)) {
-            Ok($parsed) => $book->put($row, $this->stock($parsed)),
-            Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $value, $reason)),
+    public function amount(String $text): Result<String, RegexFailure>
+    {
+        $pattern = Regex::compile('^(?:CHF (?P<after>[^ ]+)|(?P<before>[^ ]+) CHF)$')?;
+        $hit = $pattern->find($text)?;
+        return match ($hit) {
+            Some($m) => Ok($m->named('after') ?? $m->named('before') ?? $text),
+            None => Ok($text),
         };
     }
 
