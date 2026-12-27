@@ -33,7 +33,8 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
 
     $sales = 0.00d;
     $onHand = 0.00d;
-    $report = $report . "SKU\tIn\tSold\tBalance\tCases\tLoose\tPrice\tValue\tStatus\tBin\n";
+    $columns = ['SKU', 'In', 'Sold', 'Balance', 'Cases', 'Loose', 'Price', 'Value', 'Status', 'Bin'];
+    $report = $report . $columns->join(separator: "\t") . "\n";
     foreach ($book->items as $name => $item) {
         $balance = $item->balance();
         $value = $item->price * $balance;
@@ -43,9 +44,12 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         $status = $item->status()->value;
         ?Bin $bin = $bins[$name] ?? new Bin('Main');
         $label = $bin?->label ?? 'Unassigned';
-        $separator = $label->codePointIndexOf(needle: '/') ?? -1;
-        $label = $label->sliceCodePoints(start: $separator + 1) ?? $label;
-        $report = $report . "{$name}\t{$item->received}\t{$item->sold}\t{$balance}\t{$cases}\t{$loose}\t{$item->price}\t{$value}\t{$status}\t{$label}\n";
+        (_, $localBin) = $label->splitFirst('/') ?? ('', $label);
+        $row = [
+            $name, "{$item->received}", "{$item->sold}", "{$balance}", "{$cases}", "{$loose}",
+            "{$item->price}", "{$value}", $status, $localBin
+        ];
+        $report = $report . $row->join(separator: "\t") . "\n";
     }
     return $report . "Sales: {$sales}\tStock value: {$onHand}\n";
 }

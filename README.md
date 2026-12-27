@@ -14,7 +14,7 @@ The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row p
 
 Bin assignments use `Map<String, ?Bin>`. A missing key selects the main bin. An explicit `null` clears the assignment, so `$bin?->label ?? 'Unassigned'` displays `Unassigned`. Mint's label `'0'` stays intact. Stock and status always exist, so `$item->status()->value` uses ordinary access throughout.
 
-The report shows the local part of a warehouse bin label. `codePointIndexOf` finds the first `/` in `Zürich/B-12` at position 6, and `sliceCodePoints` reads `B-12` starting at position 7. With no slash, the slice starts at zero and keeps the whole label.
+The report uses `splitFirst('/')` to separate the warehouse from the local bin. `(_, $localBin)` discards `Zürich` from `Zürich/B-12` and keeps `B-12`. Labels without a slash stay intact. The header and each row use `join` with a tab separator.
 
 With `kin` and `blood` on your path, run from the project root:
 
