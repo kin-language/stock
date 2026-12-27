@@ -11,7 +11,14 @@ final class PriceImporter implements RowHandler<String | Decimal>
             return $book->put($row, $this->stock($value));
         }
 
-        return match (Decimal::tryParse($value)) {
+        $amount = $value;
+        if ($value->startsWith('CHF ')) {
+            $amount = $value->afterFirst(' ') ?? $value;
+        } else if ($value->endsWith(' CHF')) {
+            $amount = $value->beforeLast(' ') ?? $value;
+        }
+
+        return match (Decimal::tryParse($amount)) {
             Ok($parsed) => $book->put($row, $this->stock($parsed)),
             Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $value, $reason)),
         };

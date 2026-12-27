@@ -16,10 +16,10 @@ readonly $caseSize = 3;
 readonly $prices = [
     price('Tea', 2.35d),
     price('Chai', '6,90'),
-    price('Coffee', '6.90'),
+    price('Coffee', 'CHF 6.90'),
     price('Cocoa', 3.25d),
     price('Mint', 0.10d),
-    price('Ginger', '1.25')
+    price('Ginger', '1.25 CHF')
 ];
 
 readonly $importer = new SkuRouter(
