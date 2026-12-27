@@ -57,7 +57,7 @@ foreach ($journal as $entry) {
 
 // Omitted SKUs use the main bin. Null clears the assignment.
 readonly Map<String, ?Bin> $bins = [
-    'Coffee' => new Bin('Zürich/B-12'),
+    'Coffee' => new Bin('Zürich / B-12'),
     'Cocoa' => null,
     'Mint' => new Bin('0')
 ];

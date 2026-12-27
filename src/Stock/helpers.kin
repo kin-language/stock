@@ -45,7 +45,13 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         $status = $item->status()->value;
         ?Bin $bin = $bins[$name] ?? new Bin('Main');
         $label = $bin?->label ?? 'Unassigned';
-        (_, $localBin) = $label->splitFirst('/') ?? ('', $label);
+        $localBin = match (Regex::compile(' */ *')) {
+            Ok($pattern) => match ($pattern->split($label, maxParts: 2)) {
+                Ok($parts) => $parts[1] ?? $label,
+                Err($failure) => $label,
+            },
+            Err($failure) => $label,
+        };
         $row = [
             $name, "{$item->received}", "{$item->sold}", "{$balance}", "{$cases}", "{$loose}",
             "{$item->price}", "{$value}", $status, $localBin

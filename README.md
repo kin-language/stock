@@ -14,7 +14,7 @@ The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row p
 
 Bin assignments use `Map<String, ?Bin>`. A missing key selects the main bin. An explicit `null` clears the assignment, so `$bin?->label ?? 'Unassigned'` displays `Unassigned`. Mint's label `'0'` stays intact. Stock and status always exist, so `$item->status()->value` uses ordinary access throughout.
 
-The report uses `splitFirst('/')` to separate the warehouse from the local bin. `(_, $localBin)` discards `Zürich` from `Zürich/B-12` and keeps `B-12`. Labels without a slash stay intact. The header and each row use `join` with a tab separator.
+The report uses `Regex->split` with `maxParts: 2` to remove the warehouse and any spaces around the first slash. `Zürich / B-12` becomes `B-12`, `Zürich/B-12/West` keeps `B-12/West`, and `Zürich/` leaves the bin empty. If the slash is missing or the regex fails, the report keeps the original label. The header and each row use `join` with a tab separator.
 
 Native regex builds need `g++`, `binutils` and `libre2-dev` on Debian. With `kin` and `blood` on your path, run from the project root:
 
