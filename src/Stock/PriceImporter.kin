@@ -1,17 +1,22 @@
 namespace App\Stock;
 
-final class PriceImporter implements RowHandler<String>
+final class PriceImporter implements RowHandler<String | Decimal>
 {
     public function __construct(private readonly ReorderPolicy $policy, private readonly Int $caseSize) {}
 
-    public function apply(Ledger $book, SkuRow<String> $row): Ledger
+    public function apply(Ledger $book, SkuRow<String | Decimal> $row): Ledger
     {
-        return match (Decimal::tryParse($row->value)) {
-            Ok($price) => $book->put($row, new Stock(
-                price: $price,
-                reorderAt: $this->policy->threshold(caseSize: $this->caseSize)
-            )),
-            Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $row->value, $reason)),
+        return match ($row->value) {
+            Decimal $price => $book->put($row, $this->stock($price)),
+            String $raw => match (Decimal::tryParse($raw)) {
+                Ok($parsed) => $book->put($row, $this->stock($parsed)),
+                Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $raw, $reason)),
+            },
         };
+    }
+
+    public function stock(Decimal $price): Stock
+    {
+        return new Stock(price: $price, reorderAt: $this->policy->threshold(caseSize: $this->caseSize));
     }
 }

@@ -1,5 +1,10 @@
 namespace App\Stock;
 
+function price(String $sku, String | Decimal $value): SkuRow<String | Decimal>
+{
+    return new SkuRow($sku, $value);
+}
+
 function receipt(String $sku, Int $units): SkuRow<Movement<Int>>
 {
     return new SkuRow($sku, Movement::Receipt($units));
