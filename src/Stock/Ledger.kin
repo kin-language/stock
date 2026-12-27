@@ -1,0 +1,38 @@
+namespace App\Stock;
+
+#[Record]
+final class Ledger
+{
+    public Map<String, Stock> $items;
+    public List<StockRejection> $rejections;
+
+    public function post(Movement $entry): Ledger
+    {
+        $sku = $entry->sku;
+        $units = $entry->change;
+        if (!$this->items->has(key: $sku)) {
+            return $this->reject(StockRejection::UnknownSku($sku));
+        }
+        if ($units == 0) {
+            return $this->reject(StockRejection::InvalidQuantity($sku, $units));
+        }
+
+        $stock = $this->items[$sku] ?? new Stock(price: 0.00d, reorderAt: 0);
+        if ($stock->balance() + $units < 0) {
+            return $this->reject(StockRejection::InsufficientStock(
+                $sku, available: $stock->balance(), change: $units
+            ));
+        }
+        if ($units > 0) {
+            $stock = $stock->with(received: $stock->received + $units);
+        } else {
+            $stock = $stock->with(sold: $stock->sold - $units);
+        }
+        return $this->with(items: $this->items->put(value: $stock, key: $sku));
+    }
+
+    public function reject(StockRejection $reason): Ledger
+    {
+        return $this->with(rejections: $this->rejections->append($reason));
+    }
+}

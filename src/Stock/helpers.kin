@@ -1,0 +1,40 @@
+namespace App\Stock;
+
+function stockReport(Ledger $book, Int $caseSize): String
+{
+    $report = '';
+    foreach ($book->rejections as $rejection) {
+        $message = match ($rejection) {
+            StockRejection::InvalidPrice($code, $text, $why) => match ($why) {
+                DecimalParseFailure::InvalidDecimal => "Invalid price for {$code}: {$text}",
+                DecimalParseFailure::DecimalLimitExceeded => "Price exceeds decimal limits for {$code}",
+            },
+            StockRejection::UnknownSku($code) => "Unknown SKU: {$code}",
+            StockRejection::InvalidQuantity($code, $qty) => "Invalid quantity for {$code}: {$qty}",
+            StockRejection::InsufficientStock($code, $delta, $left) => shortage($code, $delta, $left, $caseSize),
+        };
+        $report = $report . "Rejected: {$message}\n";
+    }
+
+    $sales = 0.00d;
+    $onHand = 0.00d;
+    $report = $report . "SKU\tIn\tSold\tBalance\tCases\tLoose\tPrice\tValue\tStatus\n";
+    foreach ($book->items as $name => $item) {
+        $balance = $item->balance();
+        $value = $item->price * $balance;
+        $onHand = $onHand + $value;
+        $sales = $sales + $item->price * $item->sold;
+        $cases = intdiv($balance, $caseSize);
+        $loose = $balance % $caseSize;
+        $status = $item->status()->value;
+        $report = $report . "{$name}\t{$item->received}\t{$item->sold}\t{$balance}\t{$cases}\t{$loose}\t{$item->price}\t{$value}\t{$status}\n";
+    }
+    return $report . "Sales: {$sales}\tStock value: {$onHand}\n";
+}
+
+function shortage(String $code, Int $delta, Int $left, Int $size): String
+{
+    $cases = intdiv($delta, $size);
+    $loose = $delta % $size;
+    return "{$code} {$delta} (cases: {$cases}, loose: {$loose}), only {$left} available";
+}

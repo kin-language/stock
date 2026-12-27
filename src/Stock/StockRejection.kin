@@ -1,0 +1,9 @@
+namespace App\Stock;
+
+enum StockRejection
+{
+    case InvalidPrice(String $sku, String $raw, DecimalParseFailure $reason);
+    case UnknownSku(String $sku);
+    case InvalidQuantity(String $sku, Int $units);
+    case InsufficientStock(String $sku, Int $change, Int $available);
+}

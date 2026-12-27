@@ -1,0 +1,17 @@
+namespace App\Stock;
+
+#[Record]
+final class Movement
+{
+    public String $sku;
+    public Int $change;
+
+    public static function sale(String $sku, Int $units = 1): Movement
+    {
+        // The ledger rejects zero movements. Never turn a negative sale into a receipt.
+        if ($units <= 0) {
+            return new Movement(change: 0, sku: $sku);
+        }
+        return new Movement(change: -$units, sku: $sku);
+    }
+}

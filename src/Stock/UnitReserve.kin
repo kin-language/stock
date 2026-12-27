@@ -1,0 +1,12 @@
+namespace App\Stock;
+
+#[Record]
+final class UnitReserve implements ReorderPolicy
+{
+    public Int $units;
+
+    public function threshold(Int $caseSize): Int
+    {
+        return $this->units;
+    }
+}

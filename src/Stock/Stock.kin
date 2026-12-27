@@ -1,0 +1,21 @@
+namespace App\Stock;
+
+#[Record]
+final class Stock
+{
+    public Decimal $price;
+    public Int $reorderAt;
+    #[DefaultValue(0)] public Int $received;
+    #[DefaultValue(0)] public Int $sold;
+
+    public function balance(): Int
+    {
+        return $this->received - $this->sold;
+    }
+
+    public function status(): StockStatus
+    {
+        if ($this->balance() <= $this->reorderAt) { return StockStatus::Low; }
+        return StockStatus::Available;
+    }
+}

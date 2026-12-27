@@ -1,0 +1,7 @@
+namespace App\Stock;
+
+enum StockStatus: String
+{
+    case Available = 'OK';
+    case Low = 'LOW';
+}

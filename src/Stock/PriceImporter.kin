@@ -1,0 +1,16 @@
+namespace App\Stock;
+
+final class PriceImporter
+{
+    public function __construct(private readonly ReorderPolicy $policy, private readonly Int $caseSize) {}
+
+    public function importPrice(Ledger $book, String $sku, String $raw): Ledger
+    {
+        return match (Decimal::tryParse($raw)) {
+            Ok($price) => $book->with(items: $book->items->put($sku, new Stock(
+                price: $price, reorderAt: $this->policy->threshold(caseSize: $this->caseSize)
+            ))),
+            Err($reason) => $book->reject(StockRejection::InvalidPrice($sku, $raw, $reason)),
+        };
+    }
+}
