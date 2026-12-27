@@ -39,8 +39,7 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         $value = $item->price * $balance;
         $onHand = $onHand + $value;
         $sales = $sales + $item->price * $item->sold;
-        $cases = intdiv($balance, $caseSize);
-        $loose = $balance % $caseSize;
+        ($cases, $loose) = splitCases($balance, $caseSize);
         $status = $item->status()->value;
         ?Bin $bin = $bins[$name] ?? new Bin('Main');
         $label = $bin?->label ?? 'Unassigned';
@@ -51,9 +50,13 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
     return $report . "Sales: {$sales}\tStock value: {$onHand}\n";
 }
 
+function splitCases(Int $units, Int $caseSize): (Int, Int)
+{
+    return (intdiv($units, $caseSize), $units % $caseSize);
+}
+
 function shortage(String $code, Int $delta, Int $left, Int $size): String
 {
-    $cases = intdiv($delta, $size);
-    $loose = $delta % $size;
+    ($cases, $loose) = splitCases($delta, $size);
     return "{$code} {$delta} (cases: {$cases}, loose: {$loose}), only {$left} available";
 }
