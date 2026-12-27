@@ -22,12 +22,8 @@ final class PriceImporter implements RowHandler<String | Decimal>
 
     public function amount(String $text): Result<String, RegexFailure>
     {
-        $pattern = Regex::compile('^(?:CHF (?P<after>[^ ]+)|(?P<before>[^ ]+) CHF)$')?;
-        $hit = $pattern->find($text)?;
-        return match ($hit) {
-            Some($m) => Ok($m->named('after') ?? $m->named('before') ?? $text),
-            None => Ok($text),
-        };
+        $currency = Regex::compile('^CHF | CHF$')?;
+        return $currency->replace($text, '', limit: 1);
     }
 
     public function stock(Decimal $price): Stock
