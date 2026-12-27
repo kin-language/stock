@@ -1,0 +1,11 @@
+Rejected: Invalid price for Chai: 6,90
+Rejected: Unknown SKU: Chai
+Rejected: Invalid quantity for Coffee: 0
+Rejected: Tea -4 (cases: -1, loose: -1), only 3 available
+SKU	In	Sold	Balance	Cases	Loose	Price	Value	Status
+Tea	18	11	7	2	1	2.35	16.45	OK
+Coffee	9	4	5	1	2	6.90	34.50	LOW
+Cocoa	4	4	0	0	0	3.25	0.00	LOW
+Mint	4	1	3	1	0	0.10	0.30	LOW
+Ginger	11	7	4	1	1	1.25	5.00	OK
+Sales: 75.30	Stock value: 56.25
