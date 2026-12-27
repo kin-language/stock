@@ -6,6 +6,11 @@ final class Ledger
     public Map<String, Stock> $items;
     public List<StockRejection> $rejections;
 
+    public function put<T: Immutable>(SkuRow<T> $row, Stock $stock): Ledger
+    {
+        return $this->with(items: $this->items->put(key: $row->sku, value: $stock));
+    }
+
     public function post(SkuRow<Int> $entry): Ledger
     {
         $sku = $entry->sku;
@@ -28,7 +33,7 @@ final class Ledger
         } else {
             $stock = $stock->with(sold: $stock->sold - $units);
         }
-        return $this->with(items: $this->items->put(value: $stock, key: $sku));
+        return $this->put($entry, $stock);
     }
 
     public function reject(StockRejection $reason): Ledger

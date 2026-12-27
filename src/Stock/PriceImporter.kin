@@ -7,9 +7,10 @@ final class PriceImporter
     public function importPrice(Ledger $book, SkuRow<String> $row): Ledger
     {
         return match (Decimal::tryParse($row->value)) {
-            Ok($price) => $book->with(items: $book->items->put($row->sku, new Stock(
-                price: $price, reorderAt: $this->policy->threshold(caseSize: $this->caseSize)
-            ))),
+            Ok($price) => $book->put($row, new Stock(
+                price: $price,
+                reorderAt: $this->policy->threshold(caseSize: $this->caseSize)
+            )),
             Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $row->value, $reason)),
         };
     }
