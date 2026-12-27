@@ -56,9 +56,16 @@ foreach ($journal as $entry) {
 }
 
 // Omitted SKUs use the main bin. Null clears the assignment.
-readonly Map<String, ?Bin> $bins = [
-    'Coffee' => new Bin('Zürich / B-12'),
-    'Cocoa' => null,
-    'Mint' => new Bin('0')
-];
-echo stockReport($book, $caseSize, $bins);
+readonly $assignments = '{"Coffee":{"label":"Zürich / B-12"},"Cocoa":null,"Mint":{"label":"0"}}';
+echo match (Json::decode<Map<String, ?Bin>>($assignments)) {
+    Ok($bins) => stockReport($book, $caseSize, $bins),
+    Err(JsonFailure::Syntax($offset)) => "Invalid bin JSON at byte {$offset}\n",
+    Err(JsonFailure::DuplicateKey($path)) => "Duplicate bin key at {$path}\n",
+    Err(JsonFailure::UnknownField($path)) => "Unknown bin field at {$path}\n",
+    Err(JsonFailure::MissingField($path)) => "Missing bin field at {$path}\n",
+    Err(JsonFailure::WrongType($path)) => match ($path->isEmpty()) {
+        true => "Expected a JSON object keyed by SKU\n",
+        false => "Wrong bin type at {$path}\n",
+    },
+    Err($error) => "Could not decode bin assignments\n",
+};

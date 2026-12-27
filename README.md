@@ -16,7 +16,7 @@ The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row p
 
 The [report helpers](src/Stock/helpers.kin) use `splitCases` for both balances and rejected sales. It returns an immutable `(Int, Int)` pair that each caller unpacks as `($cases, $loose)`. With three units per case, seven units give `(2, 1)` and a rejected movement of −4 gives `(-1, -1)`.
 
-Bin assignments use `Map<String, ?Bin>`. A missing key selects the main bin. An explicit `null` clears the assignment, so `$bin?->label ?? 'Unassigned'` displays `Unassigned`. Mint's label `'0'` stays intact. Stock and status always exist, so `$item->status()->value` uses ordinary access throughout.
+`Json::decode<Map<String, ?Bin>>` reads bin assignments by SKU. A missing key selects the main bin. An explicit `null` clears the assignment, so `{"Cocoa":null}` displays `Unassigned`. The [Bin](src/Stock/Bin.kin) record requires a string label: `{"Mint":{"label":"0"}}` keeps `0`, while `{"Mint":{"label":0}}` stops the report with `Wrong bin type at /Mint/label`. The decoder also rejects duplicate keys and missing or unknown fields.
 
 The report uses `Regex->split` with `maxParts: 2` to remove the warehouse and any spaces around the first slash. `Zürich / B-12` becomes `B-12`, `Zürich/B-12/West` keeps `B-12/West`, and `Zürich/` leaves the bin empty. If the slash is missing or the regex fails, the report keeps the original label. The header and each row use `join` with a tab separator.
 

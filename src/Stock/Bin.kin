@@ -1,5 +1,6 @@
 namespace App\Stock;
 
+#[Json]
 #[Record]
 final class Bin
 {
