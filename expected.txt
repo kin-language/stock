@@ -11,3 +11,7 @@ Ginger	11	7	4	1	1	1.25	5.00	OK	Main
 Sales: 75.30	Stock value: 56.25
 Reorder: Coffee, Cocoa, Mint
 Above reserve: Tea, Ginger
+Bin Main: Tea, Ginger
+Bin Zürich / B-12: Coffee
+Bin Unassigned: Cocoa
+Bin 0: Mint

@@ -22,6 +22,8 @@ The [report helpers](src/Stock/helpers.kin) use `splitCases` for both balances a
 
 The report uses `Regex->split` with `maxParts: 2` to remove the warehouse and any spaces around the first slash. `Zürich / B-12` becomes `B-12`, `Zürich/B-12/West` keeps `B-12/West`, and `Zürich/` leaves the bin empty. If the slash is missing or the regex fails, the report keeps the original label. The header and each row use `join` with a tab separator.
 
+The bin index uses `groupBy` on the full label so different warehouses can each have a `B-12`. Bins appear in first-seen order. Tea and Ginger share the first line, `Bin Main: Tea, Ginger`, even though they are the first and last products in the catalog.
+
 Native regex builds need `g++`, `binutils` and `libre2-dev` on Debian. With `kin` and `blood` on your path, run from the project root:
 
 ```sh
