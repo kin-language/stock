@@ -54,4 +54,10 @@ foreach ($journal as $entry) {
     $book = $book->post($entry);
 }
 
-echo stockReport($book, $caseSize);
+// Omitted SKUs use the main bin. Null clears the assignment.
+readonly Map<String, ?String> $bins = [
+    'Coffee' => 'B-12',
+    'Cocoa' => null,
+    'Mint' => '0'
+];
+echo stockReport($book, $caseSize, $bins);

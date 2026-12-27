@@ -10,6 +10,8 @@ Start with [bin/stock.kin](bin/stock.kin). It imports prices, replays receipts a
 
 [Ledger](src/Stock/Ledger.kin) records rejected movements without changing balances. The [report helpers](src/Stock/helpers.kin) show the rejections, cases, loose units and stock value at selling prices.
 
+Bin assignments use `Map<String, ?String>`. The first `??` supplies `Main` for a missing key. The second displays `Unassigned` for an explicit `null`. Mint's bin `'0'` survives both checks.
+
 With `kin` and `blood` on your path, run from the project root:
 
 ```sh
