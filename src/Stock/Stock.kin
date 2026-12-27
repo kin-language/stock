@@ -15,7 +15,9 @@ final class Stock
 
     public function status(): StockStatus
     {
-        if ($this->balance() <= $this->reorderAt) { return StockStatus::Low; }
-        return StockStatus::Available;
+        return match ($this->balance() <= $this->reorderAt) {
+            true => StockStatus::Low,
+            false => StockStatus::Available,
+        };
     }
 }

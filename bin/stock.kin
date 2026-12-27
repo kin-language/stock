@@ -23,9 +23,9 @@ readonly $prices = [
 ];
 
 readonly $importer = new SkuRouter(
-    standard: new PriceImporter(policy: new CaseReserve(cases: 1), caseSize: $caseSize),
+    standard: PriceImporter::forPolicy(policy: new CaseReserve(cases: 1), caseSize: $caseSize),
     sku: 'Coffee',
-    override: new PriceImporter(policy: new UnitReserve(units: 5), caseSize: $caseSize)
+    override: PriceImporter::forPolicy(policy: new UnitReserve(units: 5), caseSize: $caseSize)
 );
 $book = new Ledger(items: [], rejections: []);
 
