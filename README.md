@@ -12,6 +12,8 @@ The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row p
 
 `PriceImporter::forPolicy` converts each reserve into a unit threshold once. The private constructor keeps callers from bypassing the policy. [Stock](src/Stock/Stock.kin) matches `true` and `false` on the balance comparison: Coffee at five units is `LOW`, while Ginger at four is above its three-unit threshold and stays `OK`.
 
+The report collects each SKU and its status in a `MutableList<SkuRow<StockStatus>>`. One `partition` call returns two immutable lists in catalog order: Coffee, Cocoa and Mint need reordering, while Tea and Ginger are above reserve.
+
 `#[Validate]` checks the same rules on `Stock::create()` and `with()`: prices, thresholds and counts must be nonnegative, and sales cannot exceed receipts. Both return `Result<Stock, StockError>`. The [ledger](src/Stock/Ledger.kin) stores only successful results, so a rejected price or movement leaves the previous stock intact.
 
 The [report helpers](src/Stock/helpers.kin) use `splitCases` for both balances and rejected sales. It returns an immutable `(Int, Int)` pair that each caller unpacks as `($cases, $loose)`. With three units per case, seven units give `(2, 1)` and a rejected movement of −4 gives `(-1, -1)`.

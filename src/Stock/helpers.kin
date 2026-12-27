@@ -35,6 +35,7 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
 
     $sales = 0.00d;
     $onHand = 0.00d;
+    MutableList<SkuRow<StockStatus>> $statuses = [];
     $columns = ['SKU', 'In', 'Sold', 'Balance', 'Cases', 'Loose', 'Price', 'Value', 'Status', 'Bin'];
     $report = $report . $columns->join(separator: "\t") . "\n";
     foreach ($book->items as $name => $item) {
@@ -43,7 +44,8 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         $onHand = $onHand + $value;
         $sales = $sales + $item->price * $item->sold;
         ($cases, $loose) = splitCases($balance, $caseSize);
-        $status = $item->status()->value;
+        $status = $item->status();
+        $statuses[] = new SkuRow($name, $status);
         ?Bin $bin = $bins[$name] ?? new Bin('Main');
         $label = $bin?->label ?? 'Unassigned';
         $localBin = match (Regex::compile(' */ *')) {
@@ -55,11 +57,14 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         };
         $row = [
             $name, "{$item->received}", "{$item->sold}", "{$balance}", "{$cases}", "{$loose}",
-            "{$item->price}", "{$value}", $status, $localBin
+            "{$item->price}", "{$value}", $status->value, $localBin
         ];
         $report = $report . $row->join(separator: "\t") . "\n";
     }
-    return $report . "Sales: {$sales}\tStock value: {$onHand}\n";
+    ($low, $available) = $statuses->partition(fn ($entry) => $entry->value == StockStatus::Low);
+    $report = $report . "Sales: {$sales}\tStock value: {$onHand}\n";
+    $report = $report . 'Reorder: ' . $low->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
+    return $report . 'Above reserve: ' . $available->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
 }
 
 function splitCases(Int $units, Int $caseSize): (Int, Int)
