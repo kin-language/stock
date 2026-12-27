@@ -6,12 +6,14 @@ final class PriceImporter implements RowHandler<String | Decimal>
 
     public function apply(Ledger $book, SkuRow<String | Decimal> $row): Ledger
     {
-        return match ($row->value) {
-            Decimal $price => $book->put($row, $this->stock($price)),
-            String $raw => match (Decimal::tryParse($raw)) {
-                Ok($parsed) => $book->put($row, $this->stock($parsed)),
-                Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $raw, $reason)),
-            },
+        $value = $row->value;
+        if ($value is Decimal) {
+            return $book->put($row, $this->stock($value));
+        }
+
+        return match (Decimal::tryParse($value)) {
+            Ok($parsed) => $book->put($row, $this->stock($parsed)),
+            Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $value, $reason)),
         };
     }
 

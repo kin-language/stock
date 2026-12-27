@@ -43,8 +43,8 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?String> $bins): S
         $loose = $balance % $caseSize;
         $status = $item->status()->value;
         ?String $bin = $bins[$name] ?? 'Main';
-        $label = $bin ?? 'Unassigned';
-        $report = $report . "{$name}\t{$item->received}\t{$item->sold}\t{$balance}\t{$cases}\t{$loose}\t{$item->price}\t{$value}\t{$status}\t{$label}\n";
+        if ($bin == null) { $bin = 'Unassigned'; }
+        $report = $report . "{$name}\t{$item->received}\t{$item->sold}\t{$balance}\t{$cases}\t{$loose}\t{$item->price}\t{$value}\t{$status}\t{$bin}\n";
     }
     return $report . "Sales: {$sales}\tStock value: {$onHand}\n";
 }
