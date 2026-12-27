@@ -8,6 +8,16 @@ final class Stock
     #[DefaultValue(0)] public Int $received;
     #[DefaultValue(0)] public Int $sold;
 
+    #[Validate]
+    private static function validate(Decimal $price, Int $reorderAt, Int $received, Int $sold): ?StockError
+    {
+        if ($price < 0.00d) { return StockError::NegativePrice; }
+        if ($reorderAt < 0) { return StockError::NegativeThreshold; }
+        if ($received < 0 || $sold < 0) { return StockError::NegativeCount; }
+        if ($sold > $received) { return StockError::Oversold; }
+        return null;
+    }
+
     public function balance(): Int
     {
         return $this->received - $this->sold;

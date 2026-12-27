@@ -1,0 +1,9 @@
+namespace App\Stock;
+
+enum StockError: String
+{
+    case NegativePrice = 'negative price';
+    case NegativeThreshold = 'negative reorder threshold';
+    case NegativeCount = 'negative unit count';
+    case Oversold = 'sold more than received';
+}

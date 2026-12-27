@@ -31,8 +31,8 @@ final class PriceImporter implements RowHandler<String | Decimal>
         return $currency->replace($text, '', limit: 1);
     }
 
-    private function stock(Decimal $price): Stock
+    private function stock(Decimal $price): Result<Stock, StockError>
     {
-        return new Stock(price: $price, reorderAt: $this->reorderAt);
+        return Stock::create(price: $price, reorderAt: $this->reorderAt);
     }
 }

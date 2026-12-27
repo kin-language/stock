@@ -12,7 +12,9 @@ The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row p
 
 `PriceImporter::forPolicy` converts each reserve into a unit threshold once. The private constructor keeps callers from bypassing the policy. [Stock](src/Stock/Stock.kin) matches `true` and `false` on the balance comparison: Coffee at five units is `LOW`, while Ginger at four is above its three-unit threshold and stays `OK`.
 
-[Ledger](src/Stock/Ledger.kin) records rejected movements without changing balances. The [report helpers](src/Stock/helpers.kin) use `splitCases` for both balances and rejected sales. It returns an immutable `(Int, Int)` pair that each caller unpacks as `($cases, $loose)`. With three units per case, seven units give `(2, 1)` and a rejected movement of −4 gives `(-1, -1)`.
+`#[Validate]` checks the same rules on `Stock::create()` and `with()`: prices, thresholds and counts must be nonnegative, and sales cannot exceed receipts. Both return `Result<Stock, StockError>`. The [ledger](src/Stock/Ledger.kin) stores only successful results, so a rejected price or movement leaves the previous stock intact.
+
+The [report helpers](src/Stock/helpers.kin) use `splitCases` for both balances and rejected sales. It returns an immutable `(Int, Int)` pair that each caller unpacks as `($cases, $loose)`. With three units per case, seven units give `(2, 1)` and a rejected movement of −4 gives `(-1, -1)`.
 
 Bin assignments use `Map<String, ?Bin>`. A missing key selects the main bin. An explicit `null` clears the assignment, so `$bin?->label ?? 'Unassigned'` displays `Unassigned`. Mint's label `'0'` stays intact. Stock and status always exist, so `$item->status()->value` uses ordinary access throughout.
 

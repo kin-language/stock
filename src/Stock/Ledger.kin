@@ -6,18 +6,25 @@ final class Ledger
     public Map<String, Stock> $items;
     public List<StockRejection> $rejections;
 
-    public function put<T: Immutable>(SkuRow<T> $row, Stock $stock): Ledger
+    public function put<T: Immutable>(SkuRow<T> $row, Result<Stock, StockError> $result): Ledger
     {
-        return $this->with(items: $this->items->put(key: $row->sku, value: $stock));
+        return match ($result) {
+            Ok($stock) => $this->with(items: $this->items->put(key: $row->sku, value: $stock)),
+            Err($reason) => $this->reject(StockRejection::InvalidStock($row->sku, $reason)),
+        };
     }
 
     public function post(SkuRow<Movement<Int>> $entry): Ledger
     {
+        return match ($this->items[$entry->sku]) {
+            Some($stock) => $this->move($entry, $stock),
+            None => $this->reject(StockRejection::UnknownSku($entry->sku)),
+        };
+    }
+
+    private function move(SkuRow<Movement<Int>> $entry, Stock $stock): Ledger
+    {
         $sku = $entry->sku;
-        if (!$this->items->has(key: $sku)) {
-            return $this->reject(StockRejection::UnknownSku($sku));
-        }
-        $stock = $this->items[$sku] ?? new Stock(price: 0.00d, reorderAt: 0);
         $units = match ($entry->value) {
             Movement::Receipt($qty) => $qty,
             Movement::Sale($qty) => $qty,
@@ -28,15 +35,14 @@ final class Ledger
         }
 
         if ($entry->value == Movement::Receipt($units)) {
-            $stock = $stock->with(received: $stock->received + $units);
-        } else if ($units > $stock->balance()) {
+            return $this->put($entry, $stock->with(received: $stock->received + $units));
+        }
+        if ($units > $stock->balance()) {
             return $this->reject(StockRejection::InsufficientStock(
                 $sku, available: $stock->balance(), change: -$units
             ));
-        } else {
-            $stock = $stock->with(sold: $stock->sold + $units);
         }
-        return $this->put($entry, $stock);
+        return $this->put($entry, $stock->with(sold: $stock->sold + $units));
     }
 
     public function reject(StockRejection $reason): Ledger
