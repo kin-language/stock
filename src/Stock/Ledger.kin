@@ -6,10 +6,10 @@ final class Ledger
     public Map<String, Stock> $items;
     public List<StockRejection> $rejections;
 
-    public function post(Movement $entry): Ledger
+    public function post(SkuRow<Int> $entry): Ledger
     {
         $sku = $entry->sku;
-        $units = $entry->change;
+        $units = $entry->value;
         if (!$this->items->has(key: $sku)) {
             return $this->reject(StockRejection::UnknownSku($sku));
         }

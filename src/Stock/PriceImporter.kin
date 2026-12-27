@@ -4,13 +4,13 @@ final class PriceImporter
 {
     public function __construct(private readonly ReorderPolicy $policy, private readonly Int $caseSize) {}
 
-    public function importPrice(Ledger $book, String $sku, String $raw): Ledger
+    public function importPrice(Ledger $book, SkuRow<String> $row): Ledger
     {
-        return match (Decimal::tryParse($raw)) {
-            Ok($price) => $book->with(items: $book->items->put($sku, new Stock(
+        return match (Decimal::tryParse($row->value)) {
+            Ok($price) => $book->with(items: $book->items->put($row->sku, new Stock(
                 price: $price, reorderAt: $this->policy->threshold(caseSize: $this->caseSize)
             ))),
-            Err($reason) => $book->reject(StockRejection::InvalidPrice($sku, $raw, $reason)),
+            Err($reason) => $book->reject(StockRejection::InvalidPrice($row->sku, $row->value, $reason)),
         };
     }
 }

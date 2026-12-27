@@ -1,0 +1,8 @@
+namespace App\Stock;
+
+#[Record]
+final class SkuRow<T: Immutable>
+{
+    public String $sku;
+    public T $value;
+}

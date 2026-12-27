@@ -1,47 +1,49 @@
 use App\Stock\CaseReserve;
 use App\Stock\Ledger;
-use App\Stock\Movement;
 use App\Stock\PriceImporter;
+use App\Stock\SkuRow;
 use App\Stock\UnitReserve;
+use function App\Stock\receipt;
+use function App\Stock\sale;
 use function App\Stock\stockReport;
 
 // Chai's malformed price leaves it out of the catalog.
 readonly $caseSize = 3;
 readonly $prices = [
-    'Tea' => '2.35',
-    'Chai' => '6,90',
-    'Coffee' => '6.90',
-    'Cocoa' => '3.25',
-    'Mint' => '0.10',
-    'Ginger' => '1.25'
+    new SkuRow('Tea', '2.35'),
+    new SkuRow('Chai', '6,90'),
+    new SkuRow('Coffee', '6.90'),
+    new SkuRow('Cocoa', '3.25'),
+    new SkuRow('Mint', '0.10'),
+    new SkuRow('Ginger', '1.25')
 ];
 
 readonly $standard = new PriceImporter(policy: new CaseReserve(cases: 1), caseSize: $caseSize);
 readonly $coffee = new PriceImporter(caseSize: $caseSize, policy: new UnitReserve(units: 5));
 $book = new Ledger(items: [], rejections: []);
 
-foreach ($prices as $sku => $raw) {
+foreach ($prices as $row) {
     $importer = $standard;
-    if ($sku == 'Coffee') { $importer = $coffee; }
-    $book = $importer->importPrice($book, $sku, $raw);
+    if ($row->sku == 'Coffee') { $importer = $coffee; }
+    $book = $importer->importPrice($book, $row);
 }
 
 readonly $journal = [
-    new Movement(change: 12, sku: 'Tea'),
-    new Movement(change: 2, sku: 'Chai'),
-    Movement::sale('Coffee', units: 0),
-    new Movement(change: 9, sku: 'Coffee'),
-    Movement::sale(units: 9, sku: 'Tea'),
-    new Movement(change: 4, sku: 'Cocoa'),
-    Movement::sale('Coffee', units: 4),
-    Movement::sale('Tea', units: 4),
-    Movement::sale('Cocoa', units: 4),
-    new Movement(change: 6, sku: 'Tea'),
-    Movement::sale('Tea', units: 2),
-    new Movement(change: 4, sku: 'Mint'),
-    Movement::sale('Mint'),
-    new Movement(change: 11, sku: 'Ginger'),
-    Movement::sale('Ginger', units: 7)
+    receipt('Tea', 12),
+    receipt('Chai', 2),
+    sale('Coffee', units: 0),
+    receipt('Coffee', 9),
+    sale('Tea', units: 9),
+    receipt('Cocoa', 4),
+    sale('Coffee', units: 4),
+    sale('Tea', units: 4),
+    sale('Cocoa', units: 4),
+    receipt('Tea', 6),
+    sale('Tea', units: 2),
+    receipt('Mint', 4),
+    sale('Mint'),
+    receipt('Ginger', 11),
+    sale('Ginger', units: 7)
 ];
 
 foreach ($journal as $entry) {
