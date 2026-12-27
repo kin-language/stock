@@ -10,7 +10,7 @@ Start with [bin/stock.kin](bin/stock.kin). It imports prices, replays receipts a
 
 [Ledger](src/Stock/Ledger.kin) records rejected movements without changing balances. The [report helpers](src/Stock/helpers.kin) show the rejections, cases, loose units and stock value at selling prices.
 
-Bin assignments use `Map<String, ?String>`. The `??` fallback supplies `Main` for a missing key. An explicit `null` passes through to the `$bin == null` guard, which sets `Unassigned`. Mint's bin `'0'` survives both checks.
+Bin assignments use `Map<String, ?Bin>`. A missing key selects the main bin. An explicit `null` clears the assignment, so `$bin?->label ?? 'Unassigned'` displays `Unassigned`. Mint's label `'0'` stays intact. Stock and status always exist, so `$item->status()->value` uses ordinary access throughout.
 
 With `kin` and `blood` on your path, run from the project root:
 

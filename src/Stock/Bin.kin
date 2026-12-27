@@ -1,0 +1,7 @@
+namespace App\Stock;
+
+#[Record]
+final class Bin
+{
+    public String $label;
+}

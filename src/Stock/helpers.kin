@@ -15,7 +15,7 @@ function sale(String $sku, Int $units = 1): SkuRow<Movement<Int>>
     return new SkuRow($sku, Movement::Sale($units));
 }
 
-function stockReport(Ledger $book, Int $caseSize, Map<String, ?String> $bins): String
+function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): String
 {
     $report = '';
     foreach ($book->rejections as $rejection) {
@@ -42,9 +42,9 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?String> $bins): S
         $cases = intdiv($balance, $caseSize);
         $loose = $balance % $caseSize;
         $status = $item->status()->value;
-        ?String $bin = $bins[$name] ?? 'Main';
-        if ($bin == null) { $bin = 'Unassigned'; }
-        $report = $report . "{$name}\t{$item->received}\t{$item->sold}\t{$balance}\t{$cases}\t{$loose}\t{$item->price}\t{$value}\t{$status}\t{$bin}\n";
+        ?Bin $bin = $bins[$name] ?? new Bin('Main');
+        $label = $bin?->label ?? 'Unassigned';
+        $report = $report . "{$name}\t{$item->received}\t{$item->sold}\t{$balance}\t{$cases}\t{$loose}\t{$item->price}\t{$value}\t{$status}\t{$label}\n";
     }
     return $report . "Sales: {$sales}\tStock value: {$onHand}\n";
 }

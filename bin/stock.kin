@@ -1,3 +1,4 @@
+use App\Stock\Bin;
 use App\Stock\CaseReserve;
 use App\Stock\Ledger;
 use App\Stock\Movement;
@@ -55,9 +56,9 @@ foreach ($journal as $entry) {
 }
 
 // Omitted SKUs use the main bin. Null clears the assignment.
-readonly Map<String, ?String> $bins = [
-    'Coffee' => 'B-12',
+readonly Map<String, ?Bin> $bins = [
+    'Coffee' => new Bin('B-12'),
     'Cocoa' => null,
-    'Mint' => '0'
+    'Mint' => new Bin('0')
 ];
 echo stockReport($book, $caseSize, $bins);
