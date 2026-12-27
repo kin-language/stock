@@ -1,6 +1,7 @@
 use App\Stock\CaseReserve;
 use App\Stock\Ledger;
 use App\Stock\PriceImporter;
+use App\Stock\SkuRouter;
 use App\Stock\SkuRow;
 use App\Stock\UnitReserve;
 use function App\Stock\receipt;
@@ -18,14 +19,15 @@ readonly $prices = [
     new SkuRow('Ginger', '1.25')
 ];
 
-readonly $standard = new PriceImporter(policy: new CaseReserve(cases: 1), caseSize: $caseSize);
-readonly $coffee = new PriceImporter(caseSize: $caseSize, policy: new UnitReserve(units: 5));
+readonly $importer = new SkuRouter(
+    standard: new PriceImporter(policy: new CaseReserve(cases: 1), caseSize: $caseSize),
+    sku: 'Coffee',
+    override: new PriceImporter(policy: new UnitReserve(units: 5), caseSize: $caseSize)
+);
 $book = new Ledger(items: [], rejections: []);
 
 foreach ($prices as $row) {
-    $importer = $standard;
-    if ($row->sku == 'Coffee') { $importer = $coffee; }
-    $book = $importer->importPrice($book, $row);
+    $book = $importer->apply($book, $row);
 }
 
 readonly $journal = [

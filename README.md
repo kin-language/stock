@@ -4,7 +4,9 @@ Start with [bin/stock.kin](bin/stock.kin). It imports prices, replays receipts a
 
 [`SkuRow<T>`](src/Stock/SkuRow.kin) pairs a product code with an immutable value. The importer reads raw prices as `SkuRow<String>`. Receipts and sales produce `SkuRow<Int>` with signed quantities, so the compiler rejects a price row passed to `$book->post()`.
 
-[PriceImporter](src/Stock/PriceImporter.kin) applies a reorder policy to each product. [Ledger](src/Stock/Ledger.kin) records rejected movements without changing balances. The [report helpers](src/Stock/helpers.kin) show the rejections, cases, loose units and stock value at selling prices.
+[SkuRouter](src/Stock/SkuRouter.kin) sends Coffee to an importer with a five-unit reserve. The standard importer uses one case. Both [PriceImporter](src/Stock/PriceImporter.kin) instances implement [`RowHandler<String>`](src/Stock/RowHandler.kin), so Kin infers `SkuRouter<String>` from the constructor arguments.
+
+[Ledger](src/Stock/Ledger.kin) records rejected movements without changing balances. The [report helpers](src/Stock/helpers.kin) show the rejections, cases, loose units and stock value at selling prices.
 
 With `kin` and `blood` on your path, run from the project root:
 

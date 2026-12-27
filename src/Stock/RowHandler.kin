@@ -1,0 +1,6 @@
+namespace App\Stock;
+
+interface RowHandler<T: Immutable>
+{
+    public function apply(Ledger $book, SkuRow<T> $row): Ledger;
+}

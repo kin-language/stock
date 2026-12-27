@@ -1,10 +1,10 @@
 namespace App\Stock;
 
-final class PriceImporter
+final class PriceImporter implements RowHandler<String>
 {
     public function __construct(private readonly ReorderPolicy $policy, private readonly Int $caseSize) {}
 
-    public function importPrice(Ledger $book, SkuRow<String> $row): Ledger
+    public function apply(Ledger $book, SkuRow<String> $row): Ledger
     {
         return match (Decimal::tryParse($row->value)) {
             Ok($price) => $book->put($row, new Stock(
