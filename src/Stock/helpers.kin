@@ -44,6 +44,8 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         $status = $item->status()->value;
         ?Bin $bin = $bins[$name] ?? new Bin('Main');
         $label = $bin?->label ?? 'Unassigned';
+        $separator = $label->codePointIndexOf(needle: '/') ?? -1;
+        $label = $label->sliceCodePoints(start: $separator + 1) ?? $label;
         $report = $report . "{$name}\t{$item->received}\t{$item->sold}\t{$balance}\t{$cases}\t{$loose}\t{$item->price}\t{$value}\t{$status}\t{$label}\n";
     }
     return $report . "Sales: {$sales}\tStock value: {$onHand}\n";
