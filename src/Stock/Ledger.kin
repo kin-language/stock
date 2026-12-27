@@ -11,27 +11,30 @@ final class Ledger
         return $this->with(items: $this->items->put(key: $row->sku, value: $stock));
     }
 
-    public function post(SkuRow<Int> $entry): Ledger
+    public function post(SkuRow<Movement<Int>> $entry): Ledger
     {
         $sku = $entry->sku;
-        $units = $entry->value;
         if (!$this->items->has(key: $sku)) {
             return $this->reject(StockRejection::UnknownSku($sku));
         }
-        if ($units == 0) {
+        $stock = $this->items[$sku] ?? new Stock(price: 0.00d, reorderAt: 0);
+        $units = match ($entry->value) {
+            Movement::Receipt($qty) => $qty,
+            Movement::Sale($qty) => $qty,
+            Movement::SellOut => $stock->balance(),
+        };
+        if ($units <= 0) {
             return $this->reject(StockRejection::InvalidQuantity($sku, $units));
         }
 
-        $stock = $this->items[$sku] ?? new Stock(price: 0.00d, reorderAt: 0);
-        if ($stock->balance() + $units < 0) {
-            return $this->reject(StockRejection::InsufficientStock(
-                $sku, available: $stock->balance(), change: $units
-            ));
-        }
-        if ($units > 0) {
+        if ($entry->value == Movement::Receipt($units)) {
             $stock = $stock->with(received: $stock->received + $units);
+        } else if ($units > $stock->balance()) {
+            return $this->reject(StockRejection::InsufficientStock(
+                $sku, available: $stock->balance(), change: -$units
+            ));
         } else {
-            $stock = $stock->with(sold: $stock->sold - $units);
+            $stock = $stock->with(sold: $stock->sold + $units);
         }
         return $this->put($entry, $stock);
     }

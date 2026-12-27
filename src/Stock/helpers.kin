@@ -1,16 +1,13 @@
 namespace App\Stock;
 
-function receipt(String $sku, Int $units): SkuRow<Int>
+function receipt(String $sku, Int $units): SkuRow<Movement<Int>>
 {
-    if ($units <= 0) { return new SkuRow($sku, 0); }
-    return new SkuRow($sku, $units);
+    return new SkuRow($sku, Movement::Receipt($units));
 }
 
-function sale(String $sku, Int $units = 1): SkuRow<Int>
+function sale(String $sku, Int $units = 1): SkuRow<Movement<Int>>
 {
-    // Reject nonpositive quantities rather than reversing the movement.
-    if ($units <= 0) { return new SkuRow($sku, 0); }
-    return new SkuRow($sku, -$units);
+    return new SkuRow($sku, Movement::Sale($units));
 }
 
 function stockReport(Ledger $book, Int $caseSize): String

@@ -1,0 +1,8 @@
+namespace App\Stock;
+
+enum Movement<T: Immutable>
+{
+    case Receipt(T $units);
+    case Sale(T $units);
+    case SellOut;
+}

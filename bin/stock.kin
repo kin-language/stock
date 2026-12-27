@@ -1,5 +1,6 @@
 use App\Stock\CaseReserve;
 use App\Stock\Ledger;
+use App\Stock\Movement;
 use App\Stock\PriceImporter;
 use App\Stock\SkuRouter;
 use App\Stock\SkuRow;
@@ -30,7 +31,7 @@ foreach ($prices as $row) {
     $book = $importer->apply($book, $row);
 }
 
-readonly $journal = [
+readonly List<SkuRow<Movement<Int>>> $journal = [
     receipt('Tea', 12),
     receipt('Chai', 2),
     sale('Coffee', units: 0),
@@ -39,7 +40,7 @@ readonly $journal = [
     receipt('Cocoa', 4),
     sale('Coffee', units: 4),
     sale('Tea', units: 4),
-    sale('Cocoa', units: 4),
+    new SkuRow('Cocoa', Movement::SellOut),
     receipt('Tea', 6),
     sale('Tea', units: 2),
     receipt('Mint', 4),

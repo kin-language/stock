@@ -2,7 +2,9 @@
 
 Start with [bin/stock.kin](bin/stock.kin). It imports prices, replays receipts and sales, then prints the [stock report](expected.txt).
 
-[`SkuRow<T>`](src/Stock/SkuRow.kin) pairs a product code with an immutable value. The importer reads raw prices as `SkuRow<String>`. Receipts and sales produce `SkuRow<Int>` with signed quantities, so the compiler rejects a price row passed to `$book->post()`.
+[`SkuRow<T>`](src/Stock/SkuRow.kin) pairs a product code with an immutable value. The importer reads raw prices as `SkuRow<String>`. The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row passed to `$book->post()`.
+
+[`Movement<T>`](src/Stock/Movement.kin) distinguishes receipts and sales with explicit quantities from `Movement::SellOut`. The journal supplies the type for that fieldless case. When it reaches Cocoa, the ledger sells exactly the units left at that point.
 
 [SkuRouter](src/Stock/SkuRouter.kin) sends Coffee to an importer with a five-unit reserve. The standard importer uses one case. Both [PriceImporter](src/Stock/PriceImporter.kin) instances implement [`RowHandler<String>`](src/Stock/RowHandler.kin), so Kin infers `SkuRouter<String>` from the constructor arguments.
 
