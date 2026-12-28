@@ -9,7 +9,7 @@ kin build bin/stock.kin
 
 ## Serve the reorder list locally (optional)
 
-[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. The server build needs Blood 0.0.25’s `http` package in the SDK cache. If needed, run `blood pkg add http --dry-run` from the Kin compiler directory to populate the cache without changing its manifest.
+[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. The server build needs Blood 0.0.26’s `http` package in the SDK cache. If needed, run `blood pkg add http --dry-run` from the Kin compiler directory to populate the cache without changing its manifest.
 
 The dry run can report `authority approval required` after fetching the packages. Kin supplies the grants for its frozen server build, so you don't need to add a dependency to the compiler.
 
@@ -31,7 +31,9 @@ curl --noproxy '*' -i http://127.0.0.1:8080/health
 # HTTP/1.1 204 No Content
 ```
 
-Open `http://127.0.0.1:8080/stock` in a browser on that machine for an HTML overview. The typed `productSection` function builds a [product list](resources/views/components/products.kin.html) for each group: reorder priority first, then products above reserve. `Html::document` wraps the [overview](resources/views/stock/overview.kin.html) and [layout](resources/views/layouts/app.kin.html) in a complete page. Rebuild after editing the templates. The binary embeds them and needs no file grant.
+Open `http://127.0.0.1:8080/stock` in a browser on that machine. Enter part of a SKU (case-sensitive), optionally check **Low stock only**, then select **Apply filters**. For example, `i` matches Mint and Ginger, but only Mint is low. Clear both controls and submit again to see all products.
+
+The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. The typed `productSection` function builds a [product list](resources/views/components/products.kin.html) for each matching group in reorder priority, then above reserve. `Html::document` wraps the [overview](resources/views/stock/overview.kin.html) and [layout](resources/views/layouts/app.kin.html) in a complete page. Rebuild after editing the templates. The binary embeds them and needs no file grant.
 
 The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generate links from the same routes that handle requests. The absolute link uses the fixed loopback origin. `/reorder` replays the demo ledger and uses the report’s low-stock ordering.
 

@@ -47,6 +47,7 @@ function loadLedger(): ?Ledger {
 }
 
 function productSection(String $heading, List<SkuRow<Stock>> $rows): Result<Html, HtmlFailure> {
+    if ($rows->isEmpty()) { return Html::render(''); }
     MutableList<Html> $items = [];
     foreach ($rows as $row) {
         $items[] = Html::render('<li><strong>{{ sku }}</strong>: {{ units }} on hand</li>',
@@ -55,20 +56,37 @@ function productSection(String $heading, List<SkuRow<Stock>> $rows): Result<Html
     return Html::view('components.products', heading: $heading, items: $items->freeze());
 }
 
-function stockView(Ledger $ledger): Result<HtmlDocument, HtmlFailure> {
+function stockView(Ledger $ledger, String $term, Bool $lowOnly): Result<HtmlDocument, HtmlFailure> {
     ($low, $available) = stockRows($ledger);
-    $content = Html::view('stock.overview',
-        low: productSection('Reorder first', $low)?,
-        available: productSection('Above reserve', $available)?)?;
+    $priority = $low->filter(fn ($row) => $row->sku->contains($term));
+    $others = $available->filter(fn ($row) => !$lowOnly && $row->sku->contains($term));
+    $results = match ($priority->isEmpty() && $others->isEmpty()) {
+        true => Html::render('<p>No products match these filters.</p>'),
+        false => Html::render('{{ low }}{{ available }}',
+            low: productSection('Reorder first', $priority)?,
+            available: productSection('Above reserve', $others)?),
+    }?;
+    $content = Html::view('stock.overview', term: $term, lowOnly: $lowOnly, results: $results)?;
     $title = 'Stock overview';
     $body = Html::view('layouts.app', title: $title, content: $content)?;
     return Html::document(title: $title, lang: 'en', body: $body);
 }
 
-function summary(): Result<Response, HttpFailure> {
+function summary(Query $fields): Result<Response, HttpFailure> {
+    ?String $term = null;
+    $lowOnly = false;
+    foreach ($fields->fields() as $field) {
+        if ($field->name == 'q' && $term == null) {
+            $term = $field->value ?? '';
+        } else if ($field->name == 'low' && !$lowOnly && ($field->value ?? '') == '1') {
+            $lowOnly = true;
+        } else {
+            return Response::text('Invalid stock filters', status: 400);
+        }
+    }
     $ledger = loadLedger();
     if ($ledger == null) { return Response::empty(500); }
-    return match (stockView($ledger)) {
+    return match (stockView($ledger, $term ?? '', $lowOnly)) {
         Ok($view) => Response::html($view),
         Err($error) => Response::empty(500),
     };
@@ -129,7 +147,10 @@ function respond(Request $request, Router<Action> $router, Action $action): Resu
             Err($error) => Response::empty(500),
         },
         Action::Health => Response::empty(),
-        Action::Summary => summary(),
+        Action::Summary => match ($request->formQuery()) {
+            Ok($fields) => summary($fields),
+            Err($error) => Response::text('Invalid stock filters', status: 400),
+        },
         Action::Reorder => reorder(),
         Action::BalanceQuery => match ($request->query()) {
             Ok($fields) => balanceFields($fields),
