@@ -2,6 +2,8 @@
 
 Start with [bin/stock.kin](bin/stock.kin). It imports prices, replays receipts and sales, then prints the [stock report](expected.txt).
 
+`keyBy` checks that each SKU appears only once in the price list before the ledger imports any rows. Appending a second Coffee price stops the report with `Duplicate price SKU at indexes 2 and 6`. The indexes are zero-based and include malformed rows such as Chai. Receipts and sales can repeat a SKU and run in journal order.
+
 [`SkuRow<T>`](src/Stock/SkuRow.kin) pairs a product code with an immutable value. The [price importer](src/Stock/PriceImporter.kin) accepts Decimal values directly. For supplier text, `replace` removes one leading `CHF ` or trailing ` CHF` before `Decimal::tryParse`. Plain amounts stay unchanged. With `limit: 1`, `CHF 6.90 CHF` still has a currency label after replacement, so the importer rejects it and reports the original text. Regex failures have a separate rejection.
 
 The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row passed to `$book->post()`.
