@@ -16,7 +16,9 @@ The dry run can report `authority approval required` after fetching the packages
 ```sh
 kin permissions bin/stock-server.kin
 kin build bin/stock-server.kin
-./build/stock-server --allow-http-listen=127.0.0.1:8080
+./build/stock-server --allow-http-listen=127.0.0.1:8080 \
+  --allow-cookie-read=stock_show_reorder_at@127.0.0.1:8080 \
+  --allow-cookie-write=stock_show_reorder_at@127.0.0.1:8080
 ```
 
 From a second terminal on the same machine:
@@ -42,6 +44,22 @@ The server validates its route table once before binding. An invalid table exits
 Kin’s router matches the path first, then the method. All GET routes also accept HEAD. `NoStore` adds `Cache-Control: no-store` to matched responses. Unknown paths (404) and unsupported methods on known paths (405) bypass middleware.
 
 Other local processes can reach this development server, so use synthetic data only. Stop it with Ctrl+C.
+
+### Show reorder thresholds
+
+`PUT /preferences/reorder-at` tells the client to remember `stock_show_reorder_at=1` for one day. The overview then shows each product’s reorder threshold beside its balance. `DELETE` clears the preference. Filtering with GET never changes it. This cookie holds no secrets or session data: browsers share cookies across ports on the same host.
+
+Try both views with a temporary cookie jar. This changes only curl’s view, leaving your browser alone.
+
+```sh
+base=http://127.0.0.1:8080
+jar=$(mktemp)
+curl --noproxy '*' -i -c "$jar" -X PUT "$base/preferences/reorder-at"
+curl --noproxy '*' -b "$jar" "$base/stock?q=i&low=1"  # Mint includes (reorder at 3)
+curl --noproxy '*' -i -b "$jar" -c "$jar" -X DELETE "$base/preferences/reorder-at"
+curl --noproxy '*' -b "$jar" "$base/stock?q=i&low=1"  # Mint shows only its balance
+rm -f "$jar"
+```
 
 ### Look up a balance
 
