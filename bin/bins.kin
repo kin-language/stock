@@ -5,6 +5,8 @@ use Kin\Cli\ExitStatus;
 use Kin\Cli\OptionKind;
 use Kin\Cli\Options;
 use Kin\Time\Date;
+use Kin\Time\Duration;
+use Kin\Time\Instant;
 use Kin\Time\TimeOfDay;
 use Kin\Time\TimeFailure;
 use function App\Stock\binReport;
@@ -22,6 +24,16 @@ function countSchedule(Options $options): Result<String, TimeFailure>
 }
 
 #[Pure]
+function reorderReview(Options $options): Result<String, TimeFailure>
+{
+    if (!$options->values->has('reported-at')) { return Ok(''); }
+    $reported = Instant::parse($options->values['reported-at'] ?? '')?;
+    $window = Duration::seconds(24 * 60 * 60)?;
+    $due = $reported->plus($window)?;
+    return Ok('Review reorders by: ' . $due->toIso() . "\n");
+}
+
+#[Pure]
 function binOptions(List<String> $args): ?Options
 {
     // Keep the original two-word form, even for labels starting with a dash.
@@ -29,7 +41,12 @@ function binOptions(List<String> $args): ?Options
     if ($args->count() == 2 && ($args[0] ?? '') == 'default-bin') {
         $words = ['--default-bin=' . ($args[1] ?? '')];
     }
-    $spec = ['default-bin' => OptionKind::Value, 'counted-at' => OptionKind::Value, 'help' => OptionKind::Flag];
+    $spec = [
+        'default-bin' => OptionKind::Value,
+        'counted-at' => OptionKind::Value,
+        'reported-at' => OptionKind::Value,
+        'help' => OptionKind::Flag
+    ];
     return match (Options::parse($words, $spec)) {
         Ok($options) => $options,
         Err($error) => null,
@@ -37,7 +54,7 @@ function binOptions(List<String> $args): ?Options
 }
 
 #[Effects(Effect::Args, Effect::Stdin, Effect::Stdout, Effect::Stderr)]
-$usage = "Usage: bins --allow-stdin [-- [--default-bin=LABEL] [--counted-at=YYYY-MM-DDTHH:MM:SS] [--help]]\n";
+$usage = "Usage: bins --allow-stdin [-- [--default-bin=LABEL] [--counted-at=YYYY-MM-DDTHH:MM:SS] [--reported-at=INSTANT] [--help]]\n";
 $options = binOptions(Args::all());
 if ($options == null) {
     Stderr::write($usage);
@@ -52,6 +69,7 @@ if ($options->flags->contains('help')) {
     echo $usage;
     echo "Read bin assignments from stdin. Omitted products use LABEL (default: Main).\n";
     echo "Use --counted-at to schedule the next monthly count at the same local time.\n";
+    echo "Use --reported-at with Z or an offset to show the reorder review deadline 24 hours later.\n";
     return ExitStatus::Success;
 }
 
@@ -63,10 +81,18 @@ if ($schedule == null) {
     Stderr::write("Invalid --counted-at: expected a local date and time with a valid next month\n");
     return ExitStatus::Usage;
 }
+?String $review = match (reorderReview($options)) {
+    Ok($line) => $line,
+    Err($failure) => null,
+};
+if ($review == null) {
+    Stderr::write("Invalid --reported-at: expected a timestamp with Z or an offset and room for 24 hours\n");
+    return ExitStatus::Usage;
+}
 
 ($ok, $message) = binReport(Stdin::readText(maxBytes: 65536), defaultBin: $defaultBin);
 if (!$ok) {
     Stderr::write($message);
     return ExitStatus::Failure;
 }
-echo $message . $schedule;
+echo $message . $schedule . $review;

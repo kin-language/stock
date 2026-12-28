@@ -69,6 +69,14 @@ Pass the last stock count's local date and time to add the next monthly count to
 
 The last line reads `Next stock count: 2024-02-29 at 17:00:00.0123`. `Date::plusMonthsClamped` uses the last day of the next month if the original day doesn't exist. `TimeOfDay` keeps the local time and accepts up to six fractional digits. Omit timezone offsets and `Z`. The command only prints the date. It doesn't read a clock or set a reminder.
 
+For a reorder review deadline, pass the report timestamp with `Z` or a numeric UTC offset:
+
+```sh
+./build/bins --allow-stdin -- --reported-at=2024-12-31T23:30:00-05:00 < examples/bins.json
+```
+
+This prints `Review reorders by: 2025-01-02T04:30:00Z`. `Instant` converts the timestamp to UTC, and `Duration` adds exactly 24 elapsed hours. You can combine `--reported-at` with `--counted-at` to show both deadlines.
+
 Run `./build/bins --allow-stdin -- --help` to see usage without reading stdin. Kin checks the grant before the script runs, even for help. `Options::parse` takes the label after the first `=`. Empty labels and repeated options are invalid. The original `default-bin LABEL` form still works.
 
 | Exit status | What `bins` writes |
