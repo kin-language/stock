@@ -22,13 +22,18 @@ kin build bin/stock-server.kin
 From a second terminal on the same machine:
 
 ```sh
+curl --noproxy '*' http://127.0.0.1:8080/
+# Health: /health
+# Reorder: http://127.0.0.1:8080/reorder
 curl --noproxy '*' http://127.0.0.1:8080/reorder
 # Reorder: Cocoa, Coffee, Mint
 curl --noproxy '*' -i http://127.0.0.1:8080/health
 # HTTP/1.1 204 No Content
 ```
 
-`/reorder` replays the demo ledger and uses the report’s low-stock ordering. Kin’s router matches the path first, then the method. Both GET routes also accept HEAD. The `NoStore` middleware adds `Cache-Control: no-store` to matched responses. Unknown paths (404) and unsupported methods on known paths (405) bypass middleware.
+The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generate links from the same routes that handle requests. The absolute link uses the fixed loopback origin. `/reorder` replays the demo ledger and uses the report’s low-stock ordering.
+
+Kin’s router matches the path first, then the method. All three GET routes also accept HEAD. The `NoStore` middleware adds `Cache-Control: no-store` to matched responses. Unknown paths (404) and unsupported methods on known paths (405) bypass middleware.
 
 Other local processes can reach this development server, so use synthetic data only. Stop it with Ctrl+C.
 

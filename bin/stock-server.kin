@@ -2,20 +2,21 @@ use Kin\Binary\Bytes;
 use Kin\Cli\ExitStatus;
 use Kin\Http\Header;
 use Kin\Http\HttpFailure;
+use Kin\Http\LinkFailure;
 use Kin\Http\Method;
 use Kin\Http\Middleware;
 use Kin\Http\Request;
 use Kin\Http\Response;
 use Kin\Http\Route;
-use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 use Kin\Http\Status;
+use Kin\Http\Url;
 use App\Stock\Ledger;
 use function App\Stock\demoLedger;
 use function App\Stock\stockLists;
 
-enum Action { case Health; case Reorder; }
+enum Action { case Index; case Health; case Reorder; }
 
 final class NoStore implements Middleware {
     public function __construct() {}
@@ -39,7 +40,11 @@ function reorder(): Result<Response, HttpFailure> {
     };
     if ($ledger == null) { return Response::create(Status::create(500)?); }
     ($skus, $available) = stockLists($ledger);
-    ?Bytes $body = match (Bytes::fromUtf8('Reorder: ' . $skus->join(', ') . "\n")) {
+    return plainText('Reorder: ' . $skus->join(', ') . "\n");
+}
+
+function plainText(String $text): Result<Response, HttpFailure> {
+    ?Bytes $body = match (Bytes::fromUtf8($text)) {
         Ok($bytes) => $bytes,
         Err($error) => null,
     };
@@ -48,8 +53,21 @@ function reorder(): Result<Response, HttpFailure> {
         headers: [new Header('Content-Type', 'text/plain; charset=utf-8')], body: $body);
 }
 
-function respond(Request $request, RouteMatch<Action> $hit): Result<Response, HttpFailure> {
-    return match ($hit->action) {
+function links(Router<Action> $router, Url $origin): Result<String, LinkFailure> {
+    $health = $router->path('stock.health')?;
+    $reorder = $router->url('stock.reorder', origin: $origin)?;
+    return Ok("Health: {$health}\nReorder: " . $reorder->toString() . "\n");
+}
+
+function respond(Router<Action> $router, Action $action): Result<Response, HttpFailure> {
+    return match ($action) {
+        Action::Index => match (Url::parse('http://127.0.0.1:8080')) {
+            Ok($origin) => match (links($router, $origin)) {
+                Ok($text) => plainText($text),
+                Err($error) => Response::create(Status::create(500)?),
+            },
+            Err($error) => Response::create(Status::create(500)?),
+        },
         Action::Health => Response::create(Status::create(204)?),
         Action::Reorder => reorder(),
     };
@@ -58,10 +76,12 @@ function respond(Request $request, RouteMatch<Action> $hit): Result<Response, Ht
 #[Pure]
 function handle(Request $request): Result<Response, HttpFailure> {
     return match (Router::create([
-        new Route(Method::Get, '/health', Action::Health),
-        new Route(Method::Get, '/reorder', Action::Reorder),
+        new Route(Method::Get, '/', Action::Index),
+        new Route(Method::Get, '/health', Action::Health, name: 'stock.health'),
+        new Route(Method::Get, '/reorder', Action::Reorder, name: 'stock.reorder'),
     ])) {
-        Ok($router) => $router->dispatch($request, respond(...), middleware: [new NoStore()]),
+        Ok($router) => $router->dispatch($request, fn ($req, $hit) => respond($router, $hit->action),
+            middleware: [new NoStore()]),
         Err($failure) => Response::create(Status::create(500)?),
     };
 }
