@@ -1,6 +1,18 @@
 namespace App\Stock;
 
 #[Pure]
+function writeProblem(Result<Int, WriteFailure> $result): String
+{
+    return match ($result) {
+        Ok($bytes) => '',
+        Err(WriteFailure::AlreadyExists) => "Report already exists\n",
+        Err(WriteFailure::TooLarge) => "Report exceeds 1048576 bytes\n",
+        Err(WriteFailure::AlreadyWritten) => "Report write already attempted\n",
+        Err(WriteFailure::WriteFailed) => "Could not save report\n",
+    };
+}
+
+#[Pure]
 function binReport(Result<String, IoFailure> $input, String $defaultBin = 'Main'): (Bool, String)
 {
     return match ($input) {

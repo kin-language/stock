@@ -18,6 +18,19 @@ kin build bin/bins-file.kin
 
 Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths start in the launch directory. Kin rejects missing or extra grants, directories and final symlinks with status 2. Invalid content returns status 1 with a diagnostic on stderr. No stdin grant is needed.
 
+## Save a snapshot or refresh the latest report
+
+Use [snapshot](bin/snapshot.kin) for a new report that must never overwrite an existing file. Use [latest](bin/latest.kin) to create a report or atomically replace the previous one. Run these examples in a trusted directory:
+
+```sh
+kin build bin/snapshot.kin
+kin build bin/latest.kin
+./build/snapshot --allow-read=bins=examples/bins.json --allow-create=report=./snapshot.txt
+./build/latest --allow-read=bins=examples/bins.json --allow-replace=report=./latest.txt
+```
+
+Both commands write the same report as `bins-file`, up to 1 MiB, and stay silent on success. Invalid input leaves the destination untouched. Running `snapshot` again with the same path returns status 1. Swapping the create and replace grants returns status 2 before the script runs.
+
 ## Pipe bin assignments through stdin
 
 To supply your own bin assignments for the same journal, pipe a UTF-8 JSON object to [bin/bins.kin](bin/bins.kin):
@@ -45,7 +58,7 @@ Run `./build/bins --allow-stdin -- --help` to see usage without reading stdin. K
 | 1 | A diagnostic on stderr and nothing on stdout if reading or decoding the assignments fails. |
 | 2 | A diagnostic on stderr before reading input if the grant is missing or the arguments are invalid. |
 
-`kin permissions bin/bins.kin` lists `Args`, `Stdin`, `Stderr` and `Stdout`. The demo needs only stdout. All three scripts use the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
+`kin permissions bin/bins.kin` lists `Args`, `Stdin`, `Stderr` and `Stdout`. The demo needs only stdout. All scripts use the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
 
 ## How the ledger works
 

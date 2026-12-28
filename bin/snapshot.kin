@@ -1,0 +1,17 @@
+use Kin\IO\File;
+use Kin\IO\Stderr;
+use Kin\Cli\ExitStatus;
+use function App\Stock\binReport;
+use function App\Stock\writeProblem;
+
+#[Effects(Effect::FileRead, Effect::FileCreate, Effect::Stderr)]
+($ok, $report) = binReport(File::readText('bins', maxBytes: 65536));
+if (!$ok) {
+    Stderr::write($report);
+    return ExitStatus::Failure;
+}
+$problem = writeProblem(File::createText('report', $report, maxBytes: 1048576));
+if ($problem != '') {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
