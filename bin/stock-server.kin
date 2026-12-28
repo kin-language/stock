@@ -3,47 +3,67 @@ use Kin\Cli\ExitStatus;
 use Kin\Http\Header;
 use Kin\Http\HttpFailure;
 use Kin\Http\Method;
+use Kin\Http\Middleware;
 use Kin\Http\Request;
 use Kin\Http\Response;
+use Kin\Http\Route;
+use Kin\Http\RouteMatch;
+use Kin\Http\Router;
 use Kin\Http\Server;
 use Kin\Http\Status;
 use App\Stock\Ledger;
 use function App\Stock\demoLedger;
 use function App\Stock\stockLists;
 
-final class StockRouter {
-    public function __construct(private readonly Request $request) {}
+enum Action { case Health; case Reorder; }
 
-    public function respond(): Result<Response, HttpFailure> {
-        $path = $this->request->url->encodedPath();
-        if ($path != '/health' && $path != '/reorder') {
-            return Response::create(Status::create(404)?);
-        }
-        if ($this->request->method != Method::Get && $this->request->method != Method::Head) {
-            return Response::create(Status::create(405)?, headers: [new Header('Allow', 'GET, HEAD')]);
-        }
-        if ($path == '/health') { return Response::create(Status::create(204)?); }
+final class NoStore implements Middleware {
+    public function __construct() {}
 
-        ?Ledger $ledger = match (demoLedger(caseSize: 3)) {
-            Ok($book) => $book,
-            Err($error) => null,
-        };
-        if ($ledger == null) { return Response::create(Status::create(500)?); }
-        ($skus, $available) = stockLists($ledger);
-        ?Bytes $body = match (Bytes::fromUtf8('Reorder: ' . $skus->join(', ') . "\n")) {
-            Ok($bytes) => $bytes,
-            Err($error) => null,
-        };
-        if ($body == null) { return Response::create(Status::create(500)?); }
-        return Response::create(Status::create(200)?,
-            headers: [new Header('Content-Type', 'text/plain; charset=utf-8')], body: $body);
+    public function before(Request $request): Result<?Response, HttpFailure> {
+        return Ok(null);
     }
+
+    public function after(Response $response): Result<Response, HttpFailure> {
+        MutableList<Header> $headers = [];
+        foreach ($response->headers as $header) { $headers[] = $header; }
+        $headers[] = new Header('Cache-Control', 'no-store');
+        return $response->with(headers: $headers->freeze());
+    }
+}
+
+function reorder(): Result<Response, HttpFailure> {
+    ?Ledger $ledger = match (demoLedger(caseSize: 3)) {
+        Ok($book) => $book,
+        Err($error) => null,
+    };
+    if ($ledger == null) { return Response::create(Status::create(500)?); }
+    ($skus, $available) = stockLists($ledger);
+    ?Bytes $body = match (Bytes::fromUtf8('Reorder: ' . $skus->join(', ') . "\n")) {
+        Ok($bytes) => $bytes,
+        Err($error) => null,
+    };
+    if ($body == null) { return Response::create(Status::create(500)?); }
+    return Response::create(Status::create(200)?,
+        headers: [new Header('Content-Type', 'text/plain; charset=utf-8')], body: $body);
+}
+
+function respond(Request $request, RouteMatch<Action> $hit): Result<Response, HttpFailure> {
+    return match ($hit->action) {
+        Action::Health => Response::create(Status::create(204)?),
+        Action::Reorder => reorder(),
+    };
 }
 
 #[Pure]
 function handle(Request $request): Result<Response, HttpFailure> {
-    $router = new StockRouter($request);
-    return $router->respond();
+    return match (Router::create([
+        new Route(Method::Get, '/health', Action::Health),
+        new Route(Method::Get, '/reorder', Action::Reorder),
+    ])) {
+        Ok($router) => $router->dispatch($request, respond(...), middleware: [new NoStore()]),
+        Err($failure) => Response::create(Status::create(500)?),
+    };
 }
 
 #[Effects(Effect::HttpListen)]

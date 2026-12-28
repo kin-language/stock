@@ -28,7 +28,9 @@ curl --noproxy '*' -i http://127.0.0.1:8080/health
 # HTTP/1.1 204 No Content
 ```
 
-Each request gets a fresh router. `/reorder` replays the demo ledger and uses the report’s low-stock ordering. Both routes accept GET and HEAD. Other local processes can reach this development server, so use synthetic data only. Stop it with Ctrl+C.
+`/reorder` replays the demo ledger and uses the report’s low-stock ordering. Kin’s router matches the path first, then the method. Both GET routes also accept HEAD. The `NoStore` middleware adds `Cache-Control: no-store` to matched responses. Unknown paths (404) and unsupported methods on known paths (405) bypass middleware.
+
+Other local processes can reach this development server, so use synthetic data only. Stop it with Ctrl+C.
 
 ## Build a reorder link
 
