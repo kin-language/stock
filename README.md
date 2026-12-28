@@ -30,6 +30,15 @@ kin build bin/tag.kin
 
 The scan code is unpadded Base64URL of version byte `01` followed by the three tag bytes. Encoding accepts either hex case. Decoding checks the version and length, then prints lowercase hex with leading zeros intact. Invalid input returns status 2 with empty stdout. Use the ticket UUID for identification: the scan code carries only the short tag.
 
+If a scanner sends raw bytes, pipe one four-byte code to [tag-read](bin/tag-read.kin). This example sends `01 00 ab ff`, the bytes behind `AQCr_w`:
+
+```sh
+kin build bin/tag-read.kin
+printf '\001\000\253\377' | ./build/tag-read --allow-stdin-bytes   # 00abff
+```
+
+Close the pipe after the fourth byte. A trailing newline counts as a fifth byte. Short, oversized or wrong-version codes return status 1 with empty stdout. Only `tag-read` needs `--allow-stdin-bytes`. The text grant `--allow-stdin` cannot replace it.
+
 ## Read bin assignments from a file
 
 [bins-file](bin/bins-file.kin) requests one input named `bins`. Choose its path at launch. The [sample file](examples/bins.json) reproduces the demo report:

@@ -1,0 +1,17 @@
+use Kin\Binary\Bytes;
+use Kin\Cli\ExitStatus;
+use Kin\IO\Stdin;
+use Kin\IO\Stderr;
+use function App\Stock\tagHex;
+
+#[Effects(Effect::StdinBytes, Effect::Stdout, Effect::Stderr)]
+?Bytes $code = match (Stdin::readBytes(maxBytes: 4)) {
+    Ok($value) => $value,
+    Err($error) => null,
+};
+$tag = tagHex($code);
+if ($tag == null) {
+    Stderr::write("Expected one four-byte spot-check code with version 01\n");
+    return ExitStatus::Failure;
+}
+echo "{$tag}\n";

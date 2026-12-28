@@ -1,5 +1,18 @@
 namespace App\Stock;
 
+use Kin\Binary\Bytes;
+
+#[Pure]
+function tagHex(?Bytes $code): ?String
+{
+    if ($code == null) { return null; }
+    if ($code->byteLength() != 4 || ($code[0] ?? 0) != 1) { return null; }
+    return match ($code->sliceBytes(start: 1)) {
+        Some($payload) => $payload->toHex(),
+        None => null,
+    };
+}
+
 #[Pure]
 function writeProblem(Result<Int, WriteFailure> $result): String
 {
