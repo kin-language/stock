@@ -1,0 +1,22 @@
+use Kin\IO\Env;
+use Kin\IO\File;
+use Kin\IO\Stderr;
+use Kin\Cli\ExitStatus;
+use function App\Stock\binReport;
+
+#[Effects(Effect::EnvRead, Effect::FileRead, Effect::Stdout, Effect::Stderr)]
+$defaultBin = match (Env::readText('STOCK_DEFAULT_BIN', maxBytes: 128)) {
+    Ok($value) => $value ?? 'Main',
+    Err($error) => '',
+};
+if ($defaultBin->isEmpty()) {
+    Stderr::write("Invalid STOCK_DEFAULT_BIN\n");
+    return ExitStatus::Failure;
+}
+
+($ok, $message) = binReport(File::readText('bins', maxBytes: 65536), defaultBin: $defaultBin);
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;

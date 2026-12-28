@@ -18,6 +18,17 @@ kin build bin/bins-file.kin
 
 Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths start in the launch directory. Kin rejects missing or extra grants, directories and final symlinks with status 2. Invalid content returns status 1 with a diagnostic on stderr. No stdin grant is needed.
 
+## Configure the default bin for file imports
+
+Use [bins-env](bin/bins-env.kin) to set a warehouse default without editing the JSON file. The label appears in the report, so use a public bin name.
+
+```sh
+kin build bin/bins-env.kin
+STOCK_DEFAULT_BIN='Basel / A-3' ./build/bins-env --allow-env=STOCK_DEFAULT_BIN --allow-read=bins=examples/bins.json
+```
+
+Tea and Ginger use `A-3`. Explicit labels and `null` assignments stay unchanged. An unset variable selects `Main`, while `0` is a valid label. An empty value, invalid UTF-8 or more than 128 bytes returns status 1. The environment grant is required even when the variable is unset. Without it, Kin exits with status 2. The other commands ignore this setting.
+
 ## Save a snapshot or refresh the latest report
 
 Use [snapshot](bin/snapshot.kin) for a new report that must never overwrite an existing file. Use [latest](bin/latest.kin) to create a report or atomically replace the previous one. Run these examples in a trusted directory:
