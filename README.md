@@ -85,6 +85,18 @@ kin build bin/latest.kin
 
 Both commands write the same report as `bins-file`, up to 1 MiB, and stay silent on success. Invalid input leaves the destination untouched. Running `snapshot` again with the same path returns status 1. Swapping the create and replace grants returns status 2 before the script runs.
 
+## Compare saved reports
+
+Run [checksum](bin/checksum.kin) on each export to compare its SHA-256 digest:
+
+```sh
+kin build bin/checksum.kin
+./build/checksum --allow-read-bytes=report=./snapshot.txt
+./build/checksum --allow-read-bytes=report=./latest.txt
+```
+
+The two exports above produce the same 64 lowercase hex digits. The command hashes the exact bytes, including line endings, up to the same 1 MiB limit as the exports. A checksum helps detect changes. It cannot authenticate the sender.
+
 ## Pipe bin assignments through stdin
 
 To supply your own bin assignments for the same journal, pipe a UTF-8 JSON object to [bin/bins.kin](bin/bins.kin):

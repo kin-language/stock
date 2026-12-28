@@ -1,0 +1,16 @@
+use Kin\Cli\ExitStatus;
+use Kin\Crypto\Hash;
+use Kin\IO\File;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::FileReadBytes, Effect::Stdout, Effect::Stderr)]
+($ok, $message) = match (File::readBytes('report', maxBytes: 1048576)) {
+    Ok($bytes) => (true, Hash::sha256($bytes)->toHex()),
+    Err(IoFailure::TooLarge) => (false, 'Report exceeds 1048576 bytes'),
+    Err($error) => (false, 'Could not read report'),
+};
+if (!$ok) {
+    Stderr::write("{$message}\n");
+    return ExitStatus::Failure;
+}
+echo "{$message}\n";
