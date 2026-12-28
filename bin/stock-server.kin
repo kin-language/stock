@@ -26,10 +26,7 @@ final class NoStore implements Middleware {
     }
 
     public function after(Response $response): Result<Response, HttpFailure> {
-        MutableList<Header> $headers = [];
-        foreach ($response->headers as $header) { $headers[] = $header; }
-        $headers[] = new Header('Cache-Control', 'no-store');
-        return $response->with(headers: $headers->freeze());
+        return $response->withHeader('Cache-Control', 'no-store');
     }
 }
 
