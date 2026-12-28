@@ -27,6 +27,7 @@ chmod 600 "$tls/stock.key"
 echo "cert=$tls/stock.pem"
 ./build/stock-server --allow-https-listen=stock@127.0.0.1:8443 \
   --allow-tls-chain=stock="$tls/stock.pem" --allow-tls-key=stock="$tls/stock.key" \
+  --allow-session=stock-review@127.0.0.1:8443 \
   --allow-cookie-read=stock_show_reorder_at@127.0.0.1:8443 \
   --allow-cookie-write=stock_show_reorder_at@127.0.0.1:8443
 ```
@@ -51,9 +52,9 @@ The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a
 
 The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generate links from the same routes that handle requests. The absolute link uses the fixed loopback origin. `/reorder` replays the demo ledger and uses the report’s low-stock ordering.
 
-The server validates its route table once before binding. An invalid table exits with status 1. Each request reuses the table and gets a fresh `NoStore` middleware instance.
+The server validates its route table once before binding. An invalid table exits with status 1. Kin’s router matches the path first, then the method. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
 
-Kin’s router matches the path first, then the method. All GET routes also accept HEAD. `NoStore` adds `Cache-Control: no-store` to matched responses. Unknown paths (404) and unsupported methods on known paths (405) bypass middleware.
+Every POST, PUT, PATCH and DELETE needs exactly one `Origin: https://127.0.0.1:8443` header, even for a balance lookup. A missing, duplicate or mismatched origin returns 403 before dispatch. This check does not authenticate clients.
 
 Other local processes can reach this development server, so use synthetic data only. When finished, stop it with Ctrl+C in the first terminal and run `rm -f "$tls/stock.key" "$tls/stock.pem" && rmdir "$tls"` there.
 
@@ -65,9 +66,9 @@ Kin adds `Secure` when setting and deleting the cookie. Try both views with a te
 
 ```sh
 jar=$(mktemp)
-stock -i -c "$jar" -X PUT "$base/preferences/reorder-at"
+stock -i -H "Origin: $base" -c "$jar" -X PUT "$base/preferences/reorder-at"
 stock -b "$jar" "$base/stock?q=i&low=1"  # Mint includes (reorder at 3)
-stock -i -b "$jar" -c "$jar" -X DELETE "$base/preferences/reorder-at"
+stock -i -H "Origin: $base" -b "$jar" -c "$jar" -X DELETE "$base/preferences/reorder-at"
 stock -b "$jar" "$base/stock?q=i&low=1"  # Mint shows only its balance
 rm -f "$jar"
 ```
@@ -79,13 +80,32 @@ rm -f "$jar"
 ```sh
 stock "$base/balance?sku=Tea"
 # Tea: 7
-stock -d 'sku=Coffee' "$base/balance?sku=Tea"
+stock -H "Origin: $base" -d 'sku=Coffee' "$base/balance?sku=Tea"
 # Coffee: 5
-stock -H 'Content-Type: application/json' -d '{"sku":"Cocoa"}' "$base/balance"
+stock -H "Origin: $base" -H 'Content-Type: application/json' -d '{"sku":"Cocoa"}' "$base/balance"
 # Cocoa: 0
 ```
 
 Missing, duplicate, extra or malformed fields return 400. An unknown SKU returns 404. POST accepts `application/x-www-form-urlencoded` or `application/json`, optionally with a UTF-8 charset. Other media types, including `application/problem+json`, return 415. The listener rejects bodies over 1,024 bytes with 413.
+
+### Review low stock one SKU at a time
+
+`/reorder/review` tracks progress through Cocoa, Coffee and Mint without changing balances or placing orders. GET shows the next SKU without starting a session. PATCH marks it reviewed and saves the next one. Once `nextSku` is `null`, further PATCH requests leave the count at three. PUT restarts the review with a new session ID. DELETE revokes it.
+
+```sh
+jar=$(mktemp)
+review() { stock -b "$jar" -c "$jar" -H "Origin: $base" -X "$1" "$base/reorder/review"; echo; }
+review GET     # {"reviewed":0,"nextSku":"Cocoa"}
+review PATCH   # {"reviewed":1,"nextSku":"Coffee"}
+review GET     # Still Coffee
+review PATCH   # Mint
+review PATCH   # {"reviewed":3,"nextSku":null}
+review PUT     # Back to Cocoa
+review DELETE  # 204, no body
+rm -f "$jar"
+```
+
+Kin keeps `ReorderReview` in memory. The `__Host-kin-stock-review` cookie holds only an opaque ID. Keep the jar private. Sessions expire after 30 minutes idle, 12 hours total or a server restart. Use a separate browser profile from untrusted loopback apps because cookies cross ports.
 
 ## Build a reorder link
 
