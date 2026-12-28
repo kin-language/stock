@@ -16,13 +16,21 @@ printf '%s\n' '{"Tea":{"label":"Basel / A-3"},"Coffee":null}' | ./build/bins --a
 
 Tea moves to `A-3`, Coffee becomes `Unassigned` and the other products use `Main`. The reader accepts up to 65,536 bytes including the newline.
 
+To change the bin for omitted products, put `default-bin` and one nonempty label after `--`. Keep the stdin grant before the separator:
+
+```sh
+printf '%s\n' '{"Tea":{"label":"Basel / A-3"},"Coffee":null}' | ./build/bins --allow-stdin -- default-bin 'Zürich / C-7'
+```
+
+Cocoa, Mint and Ginger now show `C-7` and share the index entry `Bin Zürich / C-7: Cocoa, Mint, Ginger`. Tea and Coffee keep their explicit assignments.
+
 | Exit status | What `bins` writes |
 | --- | --- |
 | 0 | The report on stdout, including any rejected journal entries. |
 | 1 | A diagnostic on stderr and nothing on stdout if reading or decoding the assignments fails. |
-| 2 | A permission diagnostic on stderr before reading input if `--allow-stdin` is missing. |
+| 2 | A diagnostic on stderr before reading input if the grant is missing or the arguments are invalid. |
 
-`kin permissions bin/bins.kin` lists stdin, stderr and stdout. The demo needs only stdout. Both scripts pass the JSON text to the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
+`kin permissions bin/bins.kin` lists `Args`, `Stdin`, `Stderr` and `Stdout`. The demo needs only stdout. Both scripts pass the JSON text to the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
 
 ## How the ledger works
 
@@ -44,7 +52,7 @@ The report uses `partition` to separate low stock from items above reserve. Only
 
 The [report helpers](src/Stock/helpers.kin) use `splitCases` for both balances and rejected sales. It returns an immutable `(Int, Int)` pair that each caller unpacks as `($cases, $loose)`. With three units per case, seven units give `(2, 1)` and a rejected movement of −4 gives `(-1, -1)`.
 
-`Json::decode<Map<String, ?Bin>>` reads bin assignments by SKU. A missing key selects the main bin. An explicit `null` clears the assignment, so `{"Cocoa":null}` displays `Unassigned`. The [Bin](src/Stock/Bin.kin) record requires a string label: `{"Mint":{"label":"0"}}` keeps `0`, while `{"Mint":{"label":0}}` stops the report with `Wrong bin type at /Mint/label`. The decoder also rejects duplicate keys and missing or unknown fields.
+`Json::decode<Map<String, ?Bin>>` reads bin assignments by SKU. A missing key selects the default bin. An explicit `null` clears the assignment, so `{"Cocoa":null}` displays `Unassigned`. The [Bin](src/Stock/Bin.kin) record requires a string label: `{"Mint":{"label":"0"}}` keeps `0`, while `{"Mint":{"label":0}}` stops the report with `Wrong bin type at /Mint/label`. The decoder also rejects duplicate keys and missing or unknown fields.
 
 The report uses `Regex->split` with `maxParts: 2` to remove the warehouse and any spaces around the first slash. `Zürich / B-12` becomes `B-12`, `Zürich/B-12/West` keeps `B-12/West`, and `Zürich/` leaves the bin empty. If the slash is missing or the regex fails, the report keeps the original label. The header and each row use `join` with a tab separator.
 

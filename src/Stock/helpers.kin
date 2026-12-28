@@ -1,7 +1,7 @@
 namespace App\Stock;
 
 #[Pure]
-function demoReport(String $assignments): (Bool, String)
+function demoReport(String $assignments, String $defaultBin = 'Main'): (Bool, String)
 {
     // Chai's malformed price leaves it out of the catalog.
     readonly $caseSize = 3;
@@ -39,7 +39,7 @@ function demoReport(String $assignments): (Bool, String)
     ];
 
     return match ($prices->keyBy(fn ($row) => $row->sku)) {
-        Ok($catalog) => replay($catalog, $importer, $journal, $caseSize, $assignments),
+        Ok($catalog) => replay($catalog, $importer, $journal, $caseSize, $assignments, $defaultBin),
         Err(IndexFailure::DuplicateKey($first, $duplicate)) => (false, "Duplicate price SKU at indexes {$first} and {$duplicate}\n"),
     };
 }
@@ -49,7 +49,8 @@ function replay(
     SkuRouter<String | Decimal> $importer,
     List<SkuRow<Movement<Int>>> $journal,
     Int $caseSize,
-    String $assignments
+    String $assignments,
+    String $defaultBin
 ): (Bool, String) {
     $book = new Ledger(items: [], rejections: []);
     foreach ($catalog as $sku => $row) {
@@ -60,7 +61,7 @@ function replay(
     }
 
     return match (Json::decode<Map<String, ?Bin>>($assignments)) {
-        Ok($bins) => (true, stockReport($book, $caseSize, $bins)),
+        Ok($bins) => (true, stockReport($book, $caseSize, $bins, $defaultBin)),
         Err(JsonFailure::Syntax($offset)) => (false, "Invalid bin JSON at byte {$offset}\n"),
         Err(JsonFailure::DuplicateKey($path)) => (false, "Duplicate bin key at {$path}\n"),
         Err(JsonFailure::UnknownField($path)) => (false, "Unknown bin field at {$path}\n"),
@@ -88,7 +89,7 @@ function sale(String $sku, Int $units = 1): SkuRow<Movement<Int>>
     return new SkuRow($sku, Movement::Sale($units));
 }
 
-function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): String
+function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins, String $defaultBin): String
 {
     $report = '';
     foreach ($book->rejections as $rejection) {
@@ -119,7 +120,7 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         $sales = $sales + $item->price * $item->sold;
         ($cases, $loose) = splitCases($balance, $caseSize);
         $inventory[] = new SkuRow($name, $item);
-        ?Bin $bin = $bins[$name] ?? new Bin('Main');
+        ?Bin $bin = $bins[$name] ?? new Bin($defaultBin);
         $label = $bin?->label ?? 'Unassigned';
         $locations[] = new SkuRow($name, $label);
         $localBin = match (Regex::compile(' */ *')) {
