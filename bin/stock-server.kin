@@ -1,5 +1,6 @@
 use Kin\Cli\ExitStatus;
 use Kin\Html\Html;
+use Kin\Html\HtmlDocument;
 use Kin\Html\HtmlFailure;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
@@ -45,18 +46,23 @@ function loadLedger(): ?Ledger {
     };
 }
 
-function productList(List<SkuRow<Stock>> $rows): Result<Html, HtmlFailure> {
+function productSection(String $heading, List<SkuRow<Stock>> $rows): Result<Html, HtmlFailure> {
     MutableList<Html> $items = [];
     foreach ($rows as $row) {
         $items[] = Html::render('<li><strong>{{ sku }}</strong>: {{ units }} on hand</li>',
             sku: $row->sku, units: $row->value->balance())?;
     }
-    return Html::render('<ul>{{ items }}</ul>', items: $items->freeze());
+    return Html::view('components.products', heading: $heading, items: $items->freeze());
 }
 
-function stockView(Ledger $ledger): Result<Html, HtmlFailure> {
+function stockView(Ledger $ledger): Result<HtmlDocument, HtmlFailure> {
     ($low, $available) = stockRows($ledger);
-    return Html::view('stock.overview', low: productList($low)?, available: productList($available)?);
+    $content = Html::view('stock.overview',
+        low: productSection('Reorder first', $low)?,
+        available: productSection('Above reserve', $available)?)?;
+    $title = 'Stock overview';
+    $body = Html::view('layouts.app', title: $title, content: $content)?;
+    return Html::document(title: $title, lang: 'en', body: $body);
 }
 
 function summary(): Result<Response, HttpFailure> {
