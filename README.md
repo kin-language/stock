@@ -18,6 +18,18 @@ kin build bin/spot-check.kin
 
 `Random::int` selects an index from the ledger after replay. Sold-out Cocoa is eligible, but rejected Chai is absent. `Uuid::v4` identifies the ticket. `Random::bytes` supplies three immutable bytes for the short tag, which can repeat. Only this command needs `--allow-random`. It doesn't change the ledger.
 
+## Convert a spot-check tag
+
+[tag](bin/tag.kin) converts the six hex digits on a ticket to a scan code and back. It needs no random grant.
+
+```sh
+kin build bin/tag.kin
+./build/tag -- encode 00AbFF   # AQCr_w
+./build/tag -- decode AQCr_w   # 00abff
+```
+
+The scan code is unpadded Base64URL of version byte `01` followed by the three tag bytes. Encoding accepts either hex case. Decoding checks the version and length, then prints lowercase hex with leading zeros intact. Invalid input returns status 2 with empty stdout. Use the ticket UUID for identification: the scan code carries only the short tag.
+
 ## Read bin assignments from a file
 
 [bins-file](bin/bins-file.kin) requests one input named `bins`. Choose its path at launch. The [sample file](examples/bins.json) reproduces the demo report:

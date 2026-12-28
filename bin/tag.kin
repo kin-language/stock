@@ -1,0 +1,47 @@
+use Kin\Binary\Bytes;
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\IO\Stderr;
+
+#[Pure]
+function convertTag(String $mode, String $text): ?String
+{
+    if ($mode == 'encode') {
+        ?Bytes $tag = match (Bytes::fromHex($text)) {
+            Ok($value) => $value,
+            Err($error) => null,
+        };
+        if ($tag == null) { return null; }
+        if ($tag->byteLength() != 3) { return null; }
+        return match (Bytes::fromHex('01')) {
+            Ok($version) => match ($version->concat($tag)) {
+                Ok($code) => $code->toBase64Url(),
+                Err($error) => null,
+            },
+            Err($error) => null,
+        };
+    }
+    if ($mode != 'decode') { return null; }
+    ?Bytes $code = match (Bytes::fromBase64Url($text)) {
+        Ok($value) => $value,
+        Err($error) => null,
+    };
+    if ($code == null) { return null; }
+    if ($code->byteLength() != 4 || ($code[0] ?? 0) != 1) { return null; }
+    return match ($code->sliceBytes(start: 1)) {
+        Some($payload) => $payload->toHex(),
+        None => null,
+    };
+}
+
+#[Effects(Effect::Args, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+?String $result = match ($args->count() == 2) {
+    true => convertTag($args[0] ?? '', $args[1] ?? ''),
+    false => null,
+};
+if ($result == null) {
+    Stderr::write("Usage: tag -- encode HEX_TAG | tag -- decode SCAN_CODE\n");
+    return ExitStatus::Usage;
+}
+echo "{$result}\n";
