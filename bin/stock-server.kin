@@ -71,21 +71,21 @@ function respond(Router<Action> $router, Action $action): Result<Response, HttpF
 }
 
 #[Pure]
-function handle(Request $request): Result<Response, HttpFailure> {
-    return match (Router::create([
-        new Route(Method::Get, '/', Action::Index),
-        new Route(Method::Get, '/health', Action::Health, name: 'stock.health'),
-        new Route(Method::Get, '/reorder', Action::Reorder, name: 'stock.reorder'),
-    ])) {
-        Ok($router) => $router->dispatch($request, fn ($req, $hit) => respond($router, $hit->action),
-            middleware: [new NoStore()]),
-        Err($failure) => Response::create(Status::create(500)?),
-    };
+function handle(Request $request, Router<Action> $table): Result<Response, HttpFailure> {
+    return $table->dispatch($request, fn ($req, $hit) => respond($table, $hit->action),
+        middleware: [new NoStore()]);
 }
 
 #[Effects(Effect::HttpListen)]
-return match (Server::serve(handle(...), listen: '127.0.0.1:8080',
-    maxBodyBytes: 1024, readTimeoutMs: 3000, writeTimeoutMs: 3000)) {
-    Ok($served) => ExitStatus::Success,
+return match (Router::create([
+    new Route(Method::Get, '/', Action::Index),
+    new Route(Method::Get, '/health', Action::Health, name: 'stock.health'),
+    new Route(Method::Get, '/reorder', Action::Reorder, name: 'stock.reorder'),
+])) {
     Err($failure) => ExitStatus::Failure,
+    Ok($table) => match (Server::serve(handle(...), router: $table, listen: '127.0.0.1:8080',
+        maxBodyBytes: 1024, readTimeoutMs: 3000, writeTimeoutMs: 3000)) {
+        Ok($served) => ExitStatus::Success,
+        Err($failure) => ExitStatus::Failure,
+    },
 };
