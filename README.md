@@ -18,6 +18,17 @@ kin build bin/bins-file.kin
 
 Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths start in the launch directory. Kin rejects missing or extra grants, directories and final symlinks with status 2. Invalid content returns status 1 with a diagnostic on stderr. No stdin grant is needed.
 
+## Time a stock report
+
+[bins-timed](bin/bins-timed.kin) appends the UTC completion timestamp and elapsed microseconds to the same report:
+
+```sh
+kin build bin/bins-timed.kin
+./build/bins-timed --allow-read=bins=examples/bins.json --allow-wall-clock --allow-monotonic-clock
+```
+
+`Clock::now()` supplies the timestamp. Two `Clock::tick()` readings measure the file read and report generation with `elapsedSince`, excluding printing. Both clock grants are required for this command only. Use `bins-file` for reproducible output without timestamps.
+
 ## Configure the default bin for file imports
 
 Use [bins-env](bin/bins-env.kin) to set a warehouse default without editing the JSON file. The label appears in the report, so use a public bin name.

@@ -1,0 +1,18 @@
+use Kin\IO\File;
+use Kin\IO\Stderr;
+use Kin\Cli\ExitStatus;
+use Kin\Time\Clock;
+use function App\Stock\binReport;
+
+#[Effects(Effect::FileRead, Effect::WallClock, Effect::MonotonicClock, Effect::Stdout, Effect::Stderr)]
+$start = Clock::tick();
+($ok, $message) = binReport(File::readText('bins', maxBytes: 65536));
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+$elapsed = Clock::tick()->elapsedSince($start)->totalMicroseconds();
+$completed = Clock::now()->toIso();
+echo $message;
+echo "Report completed: {$completed}\n";
+echo "Read and build time: {$elapsed} us\n";
