@@ -14,7 +14,7 @@ The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row p
 
 `PriceImporter::forPolicy` converts each reserve into a unit threshold once. The private constructor keeps callers from bypassing the policy. [Stock](src/Stock/Stock.kin) matches `true` and `false` on the balance comparison: Coffee at five units is `LOW`, while Ginger at four is above its three-unit threshold and stays `OK`.
 
-The report collects each SKU and its status in a `MutableList<SkuRow<StockStatus>>`. One `partition` call returns two immutable lists in catalog order: Coffee, Cocoa and Mint need reordering, while Tea and Ginger are above reserve.
+The report uses `partition` to separate low stock from items above reserve. Only the reorder list uses `sortBy`, ascending by balance minus reserve. Cocoa comes first because it is three units short. Coffee and Mint are both exactly at reserve, so the stable sort keeps Coffee first among the two. The stock table, above-reserve list and bin index retain catalog order.
 
 `#[Validate]` checks the same rules on `Stock::create()` and `with()`: prices, thresholds and counts must be nonnegative, and sales cannot exceed receipts. Both return `Result<Stock, StockError>`. The [ledger](src/Stock/Ledger.kin) stores only successful results, so a rejected price or movement leaves the previous stock intact.
 

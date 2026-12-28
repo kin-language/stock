@@ -35,7 +35,7 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
 
     $sales = 0.00d;
     $onHand = 0.00d;
-    MutableList<SkuRow<StockStatus>> $statuses = [];
+    MutableList<SkuRow<Stock>> $inventory = [];
     MutableList<SkuRow<String>> $locations = [];
     $columns = ['SKU', 'In', 'Sold', 'Balance', 'Cases', 'Loose', 'Price', 'Value', 'Status', 'Bin'];
     $report = $report . $columns->join(separator: "\t") . "\n";
@@ -45,8 +45,7 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         $onHand = $onHand + $value;
         $sales = $sales + $item->price * $item->sold;
         ($cases, $loose) = splitCases($balance, $caseSize);
-        $status = $item->status();
-        $statuses[] = new SkuRow($name, $status);
+        $inventory[] = new SkuRow($name, $item);
         ?Bin $bin = $bins[$name] ?? new Bin('Main');
         $label = $bin?->label ?? 'Unassigned';
         $locations[] = new SkuRow($name, $label);
@@ -59,13 +58,14 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins): Stri
         };
         $row = [
             $name, "{$item->received}", "{$item->sold}", "{$balance}", "{$cases}", "{$loose}",
-            "{$item->price}", "{$value}", $status->value, $localBin
+            "{$item->price}", "{$value}", $item->status()->value, $localBin
         ];
         $report = $report . $row->join(separator: "\t") . "\n";
     }
-    ($low, $available) = $statuses->partition(fn ($entry) => $entry->value == StockStatus::Low);
+    ($low, $available) = $inventory->partition(fn ($entry) => $entry->value->status() == StockStatus::Low);
+    $priority = $low->sortBy(fn ($entry) => $entry->value->balance() - $entry->value->reorderAt);
     $report = $report . "Sales: {$sales}\tStock value: {$onHand}\n";
-    $report = $report . 'Reorder: ' . $low->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
+    $report = $report . 'Reorder: ' . $priority->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
     $report = $report . 'Above reserve: ' . $available->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
     foreach ($locations->groupBy(fn ($entry) => $entry->value) as $location => $group) {
         $report = $report . "Bin {$location}: " . $group->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
