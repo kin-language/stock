@@ -13,6 +13,7 @@ use Kin\Http\Response;
 use Kin\Http\Route;
 use Kin\Http\Router;
 use Kin\Http\Server;
+use Kin\Http\ServerFailure;
 use Kin\Http\Url;
 use App\Stock\Ledger;
 use App\Stock\SkuRow;
@@ -144,7 +145,7 @@ function links(Router<Action> $router, Url $origin): Result<String, LinkFailure>
 
 function respond(Request $request, Router<Action> $router, Action $action): Result<Response, HttpFailure> {
     return match ($action) {
-        Action::Index => match (Url::parse('http://127.0.0.1:8080')) {
+        Action::Index => match (Url::parse('https://127.0.0.1:8443')) {
             Ok($origin) => match (links($router, $origin)) {
                 Ok($text) => Response::text($text),
                 Err($error) => Response::empty(500),
@@ -173,7 +174,7 @@ function handle(Request $request, Router<Action> $table): Result<Response, HttpF
         middleware: [new NoStore()]);
 }
 
-#[Effects(Effect::HttpListen)]
+#[Effects(Effect::HttpsListen)]
 return match (Router::create([
     new Route(Method::Get, '/', Action::Index),
     new Route(Method::Get, '/health', Action::Health, name: 'stock.health'),
@@ -185,10 +186,11 @@ return match (Router::create([
     new Route(Method::Post, '/balance', Action::BalanceBody),
 ])) {
     Err($failure) => ExitStatus::Failure,
-    Ok($table) => match (Server::serve(handle(...), router: $table, listen: '127.0.0.1:8080',
-        maxBodyBytes: 1024, readTimeoutMs: 3000, writeTimeoutMs: 3000,
-        loopbackReadCookies: ['stock_show_reorder_at'], loopbackWriteCookies: ['stock_show_reorder_at'])) {
+    Ok($table) => match (Server::serveHttps(handle(...), router: $table, listen: '127.0.0.1:8443', identity: 'stock',
+        maxBodyBytes: 1024, handshakeTimeoutMs: 3000, readTimeoutMs: 3000, writeTimeoutMs: 3000,
+        readCookies: ['stock_show_reorder_at'], writeCookies: ['stock_show_reorder_at'])) {
         Ok($served) => ExitStatus::Success,
+        Err(ServerFailure::InvalidIdentity) => ExitStatus::Usage,
         Err($failure) => ExitStatus::Failure,
     },
 };

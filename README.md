@@ -13,27 +13,39 @@ kin build bin/stock.kin
 
 The dry run can report `authority approval required` after fetching the packages. Kin supplies the grants for its frozen server build, so you don't need to add a dependency to the compiler.
 
+**Development only.** `Server::serveHttps` uses Blood’s pre-alpha, unaudited TLS 1.3 implementation. Use OpenSSL to create a disposable one-day identity outside the repository. The server needs a certificate for IP `127.0.0.1` and a matching, owner-only PKCS#8 key. Use absolute paths without symlinks. Invalid identities exit with status 2 before binding.
+
 ```sh
 kin permissions bin/stock-server.kin
 kin build bin/stock-server.kin
-./build/stock-server --allow-http-listen=127.0.0.1:8080 \
-  --allow-cookie-read=stock_show_reorder_at@127.0.0.1:8080 \
-  --allow-cookie-write=stock_show_reorder_at@127.0.0.1:8080
+tls=$(mktemp -d /dev/shm/stock.XXXXXXXX) || exit 1
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -x509 -days 1 -subj /CN=stock -addext subjectAltName=IP:127.0.0.1 \
+  -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=serverAuth \
+  -keyout "$tls/stock.key" -out "$tls/stock.pem"
+chmod 600 "$tls/stock.key"
+echo "cert=$tls/stock.pem"
+./build/stock-server --allow-https-listen=stock@127.0.0.1:8443 \
+  --allow-tls-chain=stock="$tls/stock.pem" --allow-tls-key=stock="$tls/stock.key" \
+  --allow-cookie-read=stock_show_reorder_at@127.0.0.1:8443 \
+  --allow-cookie-write=stock_show_reorder_at@127.0.0.1:8443
 ```
 
-From a second terminal on the same machine:
+In a second terminal, paste the printed `cert=...` line first. The `stock` helper trusts that certificate for these requests only and verifies the loopback IP.
 
 ```sh
-curl --noproxy '*' http://127.0.0.1:8080/
+base=https://127.0.0.1:8443
+stock() { curl --noproxy '*' --cacert "$cert" --http1.1 "$@"; }
+stock "$base/"
 # Health: /health
-# Reorder: http://127.0.0.1:8080/reorder
-curl --noproxy '*' http://127.0.0.1:8080/reorder
+# Reorder: https://127.0.0.1:8443/reorder
+stock "$base/reorder"
 # Reorder: Cocoa, Coffee, Mint
-curl --noproxy '*' -i http://127.0.0.1:8080/health
+stock -i "$base/health"
 # HTTP/1.1 204 No Content
 ```
 
-Open `http://127.0.0.1:8080/stock` in a browser on that machine. Enter part of a SKU (case-sensitive), optionally check **Low stock only**, then select **Apply filters**. For example, `i` matches Mint and Ginger, but only Mint is low. Clear both controls and submit again to see all products.
+Use `stock "$base/stock"` or open `https://127.0.0.1:8443/stock` in a browser that trusts your development identity. Enter part of a SKU (case-sensitive), optionally check **Low stock only**, then select **Apply filters**. For example, `i` matches Mint and Ginger, but only Mint is low. Clear both controls and submit again to see all products.
 
 The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. The typed `productSection` function builds a [product list](resources/views/components/products.kin.html) for each matching group in reorder priority, then above reserve. `Html::document` wraps the [overview](resources/views/stock/overview.kin.html) and [layout](resources/views/layouts/app.kin.html) in a complete page. Rebuild after editing the templates. The binary embeds them and needs no file grant.
 
@@ -43,21 +55,20 @@ The server validates its route table once before binding. An invalid table exits
 
 Kin’s router matches the path first, then the method. All GET routes also accept HEAD. `NoStore` adds `Cache-Control: no-store` to matched responses. Unknown paths (404) and unsupported methods on known paths (405) bypass middleware.
 
-Other local processes can reach this development server, so use synthetic data only. Stop it with Ctrl+C.
+Other local processes can reach this development server, so use synthetic data only. When finished, stop it with Ctrl+C in the first terminal and run `rm -f "$tls/stock.key" "$tls/stock.pem" && rmdir "$tls"` there.
 
 ### Show reorder thresholds
 
 `PUT /preferences/reorder-at` tells the client to remember `stock_show_reorder_at=1` for one day. The overview then shows each product’s reorder threshold beside its balance. `DELETE` clears the preference. Filtering with GET never changes it. This cookie holds no secrets or session data: browsers share cookies across ports on the same host.
 
-Try both views with a temporary cookie jar. This changes only curl’s view, leaving your browser alone.
+Kin adds `Secure` when setting and deleting the cookie. Try both views with a temporary cookie jar in the second terminal. This changes only curl’s view, leaving your browser alone.
 
 ```sh
-base=http://127.0.0.1:8080
 jar=$(mktemp)
-curl --noproxy '*' -i -c "$jar" -X PUT "$base/preferences/reorder-at"
-curl --noproxy '*' -b "$jar" "$base/stock?q=i&low=1"  # Mint includes (reorder at 3)
-curl --noproxy '*' -i -b "$jar" -c "$jar" -X DELETE "$base/preferences/reorder-at"
-curl --noproxy '*' -b "$jar" "$base/stock?q=i&low=1"  # Mint shows only its balance
+stock -i -c "$jar" -X PUT "$base/preferences/reorder-at"
+stock -b "$jar" "$base/stock?q=i&low=1"  # Mint includes (reorder at 3)
+stock -i -b "$jar" -c "$jar" -X DELETE "$base/preferences/reorder-at"
+stock -b "$jar" "$base/stock?q=i&low=1"  # Mint shows only its balance
 rm -f "$jar"
 ```
 
@@ -66,12 +77,11 @@ rm -f "$jar"
 `/balance` reads one nonempty, case-sensitive `sku` without changing the ledger. GET and HEAD use `query()` only. POST reads only the body with `form()` or `json<BalanceLookup>()`. A query value cannot supply a missing body field or override one.
 
 ```sh
-base=http://127.0.0.1:8080/balance
-curl --noproxy '*' "$base?sku=Tea"
+stock "$base/balance?sku=Tea"
 # Tea: 7
-curl --noproxy '*' -d 'sku=Coffee' "$base?sku=Tea"
+stock -d 'sku=Coffee' "$base/balance?sku=Tea"
 # Coffee: 5
-curl --noproxy '*' -H 'Content-Type: application/json' -d '{"sku":"Cocoa"}' "$base"
+stock -H 'Content-Type: application/json' -d '{"sku":"Cocoa"}' "$base/balance"
 # Cocoa: 0
 ```
 
