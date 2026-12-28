@@ -35,9 +35,25 @@ The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generat
 
 The server validates its route table once before binding. An invalid table exits with status 1. Each request reuses the table and gets a fresh `NoStore` middleware instance.
 
-Kin’s router matches the path first, then the method. All three GET routes also accept HEAD. `NoStore` adds `Cache-Control: no-store` to matched responses. Unknown paths (404) and unsupported methods on known paths (405) bypass middleware.
+Kin’s router matches the path first, then the method. All GET routes also accept HEAD. `NoStore` adds `Cache-Control: no-store` to matched responses. Unknown paths (404) and unsupported methods on known paths (405) bypass middleware.
 
 Other local processes can reach this development server, so use synthetic data only. Stop it with Ctrl+C.
+
+### Look up a balance
+
+`/balance` reads one nonempty, case-sensitive `sku` without changing the ledger. GET and HEAD use `query()` only. POST reads only the body with `form()` or `json<BalanceLookup>()`. A query value cannot supply a missing body field or override one.
+
+```sh
+base=http://127.0.0.1:8080/balance
+curl --noproxy '*' "$base?sku=Tea"
+# Tea: 7
+curl --noproxy '*' -d 'sku=Coffee' "$base?sku=Tea"
+# Coffee: 5
+curl --noproxy '*' -H 'Content-Type: application/json' -d '{"sku":"Cocoa"}' "$base"
+# Cocoa: 0
+```
+
+Missing, duplicate, extra or malformed fields return 400. An unknown SKU returns 404. POST accepts `application/x-www-form-urlencoded` or `application/json`, optionally with a UTF-8 charset. Other media types, including `application/problem+json`, return 415. The listener rejects bodies over 1,024 bytes with 413.
 
 ## Build a reorder link
 
