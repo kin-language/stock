@@ -126,7 +126,7 @@ function sale(String $sku, Int $units = 1): SkuRow<Movement<Int>>
 }
 
 #[Pure]
-function stockLists(Ledger $book): (List<String>, List<String>)
+function stockRows(Ledger $book): (List<SkuRow<Stock>>, List<SkuRow<Stock>>)
 {
     MutableList<SkuRow<Stock>> $inventory = [];
     foreach ($book->items as $name => $item) {
@@ -134,6 +134,13 @@ function stockLists(Ledger $book): (List<String>, List<String>)
     }
     ($low, $available) = $inventory->partition(fn ($entry) => $entry->value->status() == StockStatus::Low);
     $priority = $low->sortBy(fn ($entry) => $entry->value->balance() - $entry->value->reorderAt);
+    return ($priority, $available);
+}
+
+#[Pure]
+function stockLists(Ledger $book): (List<String>, List<String>)
+{
+    ($priority, $available) = stockRows($book);
     return ($priority->map(fn ($entry) => $entry->sku), $available->map(fn ($entry) => $entry->sku));
 }
 

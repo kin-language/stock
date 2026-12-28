@@ -1,4 +1,6 @@
 use Kin\Cli\ExitStatus;
+use Kin\Html\Html;
+use Kin\Html\HtmlFailure;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\LinkFailure;
@@ -12,10 +14,13 @@ use Kin\Http\Router;
 use Kin\Http\Server;
 use Kin\Http\Url;
 use App\Stock\Ledger;
+use App\Stock\SkuRow;
+use App\Stock\Stock;
 use function App\Stock\demoLedger;
 use function App\Stock\stockLists;
+use function App\Stock\stockRows;
 
-enum Action { case Index; case Health; case Reorder; case BalanceQuery; case BalanceBody; }
+enum Action { case Index; case Health; case Summary; case Reorder; case BalanceQuery; case BalanceBody; }
 
 #[Json] #[Record] final class BalanceLookup {
     public String $sku;
@@ -37,6 +42,30 @@ function loadLedger(): ?Ledger {
     return match (demoLedger(caseSize: 3)) {
         Ok($book) => $book,
         Err($error) => null,
+    };
+}
+
+function productList(List<SkuRow<Stock>> $rows): Result<Html, HtmlFailure> {
+    MutableList<Html> $items = [];
+    foreach ($rows as $row) {
+        $items[] = Html::render('<li><strong>{{ sku }}</strong>: {{ units }} on hand</li>',
+            sku: $row->sku, units: $row->value->balance())?;
+    }
+    return Html::render('<ul>{{ items }}</ul>', items: $items->freeze());
+}
+
+function stockView(Ledger $ledger): Result<Html, HtmlFailure> {
+    ($low, $available) = stockRows($ledger);
+    return Html::render('<h1>Stock overview</h1><h2>Reorder first</h2>{{ low }}<h2>Above reserve</h2>{{ available }}',
+        low: productList($low)?, available: productList($available)?);
+}
+
+function summary(): Result<Response, HttpFailure> {
+    $ledger = loadLedger();
+    if ($ledger == null) { return Response::empty(500); }
+    return match (stockView($ledger)) {
+        Ok($view) => Response::html($view),
+        Err($error) => Response::empty(500),
     };
 }
 
@@ -95,6 +124,7 @@ function respond(Request $request, Router<Action> $router, Action $action): Resu
             Err($error) => Response::empty(500),
         },
         Action::Health => Response::empty(),
+        Action::Summary => summary(),
         Action::Reorder => reorder(),
         Action::BalanceQuery => match ($request->query()) {
             Ok($fields) => balanceFields($fields),
@@ -114,6 +144,7 @@ function handle(Request $request, Router<Action> $table): Result<Response, HttpF
 return match (Router::create([
     new Route(Method::Get, '/', Action::Index),
     new Route(Method::Get, '/health', Action::Health, name: 'stock.health'),
+    new Route(Method::Get, '/stock', Action::Summary),
     new Route(Method::Get, '/reorder', Action::Reorder, name: 'stock.reorder'),
     new Route(Method::Get, '/balance', Action::BalanceQuery),
     new Route(Method::Post, '/balance', Action::BalanceBody),

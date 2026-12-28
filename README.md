@@ -31,6 +31,8 @@ curl --noproxy '*' -i http://127.0.0.1:8080/health
 # HTTP/1.1 204 No Content
 ```
 
+Open `http://127.0.0.1:8080/stock` in a browser on that machine for an HTML overview. It lists balances in reorder priority, then products above reserve. `Html::render` fills named slots with product names, counts and lists of checked fragments. `Response::html` serves the result without changing the text endpoints.
+
 The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generate links from the same routes that handle requests. The absolute link uses the fixed loopback origin. `/reorder` replays the demo ledger and uses the report’s low-stock ordering.
 
 The server validates its route table once before binding. An invalid table exits with status 1. Each request reuses the table and gets a fresh `NoStore` middleware instance.
