@@ -61,6 +61,14 @@ printf '%s\n' '{"Tea":{"label":"Basel / A-3"},"Coffee":null}' | ./build/bins --a
 
 Cocoa, Mint and Ginger now show `C-7` and share the index entry `Bin Zürich / C-7: Cocoa, Mint, Ginger`. Tea and Coffee keep their explicit assignments.
 
+Pass the last stock count's local date and time to add the next monthly count to the report:
+
+```sh
+./build/bins --allow-stdin -- --counted-at=2024-01-31T17:00:00.012300 < examples/bins.json
+```
+
+The last line reads `Next stock count: 2024-02-29 at 17:00:00.0123`. `Date::plusMonthsClamped` uses the last day of the next month if the original day doesn't exist. `TimeOfDay` keeps the local time and accepts up to six fractional digits. Omit timezone offsets and `Z`. The command only prints the date. It doesn't read a clock or set a reminder.
+
 Run `./build/bins --allow-stdin -- --help` to see usage without reading stdin. Kin checks the grant before the script runs, even for help. `Options::parse` takes the label after the first `=`. Empty labels and repeated options are invalid. The original `default-bin LABEL` form still works.
 
 | Exit status | What `bins` writes |

@@ -4,7 +4,22 @@ use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Cli\OptionKind;
 use Kin\Cli\Options;
+use Kin\Time\Date;
+use Kin\Time\TimeOfDay;
+use Kin\Time\TimeFailure;
 use function App\Stock\binReport;
+
+#[Pure]
+function countSchedule(Options $options): Result<String, TimeFailure>
+{
+    if (!$options->values->has('counted-at')) { return Ok(''); }
+    $stamp = $options->values['counted-at'] ?? '';
+    ($day, $time) = $stamp->splitFirst('T') ?? ('', '');
+    $counted = Date::parse($day)?;
+    $at = TimeOfDay::parse($time)?;
+    $next = $counted->plusMonthsClamped(1)?;
+    return Ok('Next stock count: ' . $next->toIso() . ' at ' . $at->toIso() . "\n");
+}
 
 #[Pure]
 function binOptions(List<String> $args): ?Options
@@ -14,7 +29,7 @@ function binOptions(List<String> $args): ?Options
     if ($args->count() == 2 && ($args[0] ?? '') == 'default-bin') {
         $words = ['--default-bin=' . ($args[1] ?? '')];
     }
-    $spec = ['default-bin' => OptionKind::Value, 'help' => OptionKind::Flag];
+    $spec = ['default-bin' => OptionKind::Value, 'counted-at' => OptionKind::Value, 'help' => OptionKind::Flag];
     return match (Options::parse($words, $spec)) {
         Ok($options) => $options,
         Err($error) => null,
@@ -22,7 +37,7 @@ function binOptions(List<String> $args): ?Options
 }
 
 #[Effects(Effect::Args, Effect::Stdin, Effect::Stdout, Effect::Stderr)]
-$usage = "Usage: bins --allow-stdin [-- [--default-bin=LABEL] [--help]]\n";
+$usage = "Usage: bins --allow-stdin [-- [--default-bin=LABEL] [--counted-at=YYYY-MM-DDTHH:MM:SS] [--help]]\n";
 $options = binOptions(Args::all());
 if ($options == null) {
     Stderr::write($usage);
@@ -36,7 +51,17 @@ if (!$options->positionals->isEmpty() || $defaultBin->isEmpty()) {
 if ($options->flags->contains('help')) {
     echo $usage;
     echo "Read bin assignments from stdin. Omitted products use LABEL (default: Main).\n";
+    echo "Use --counted-at to schedule the next monthly count at the same local time.\n";
     return ExitStatus::Success;
+}
+
+?String $schedule = match (countSchedule($options)) {
+    Ok($line) => $line,
+    Err($failure) => null,
+};
+if ($schedule == null) {
+    Stderr::write("Invalid --counted-at: expected a local date and time with a valid next month\n");
+    return ExitStatus::Usage;
 }
 
 ($ok, $message) = binReport(Stdin::readText(maxBytes: 65536), defaultBin: $defaultBin);
@@ -44,4 +69,4 @@ if (!$ok) {
     Stderr::write($message);
     return ExitStatus::Failure;
 }
-echo $message;
+echo $message . $schedule;
