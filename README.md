@@ -69,7 +69,18 @@ Run `./build/bins --allow-stdin -- --help` to see usage without reading stdin. K
 | 1 | A diagnostic on stderr and nothing on stdout if reading or decoding the assignments fails. |
 | 2 | A diagnostic on stderr before reading input if the grant is missing or the arguments are invalid. |
 
-`kin permissions bin/bins.kin` lists `Args`, `Stdin`, `Stderr` and `Stdout`. The demo needs only stdout. All scripts use the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
+`kin permissions bin/bins.kin` lists `Args`, `Stdin`, `Stderr` and `Stdout`. The demo needs only stdout. All report commands use the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
+
+## Check supplier credential readiness
+
+[supplier-ready](bin/supplier-ready.kin) checks only whether `STOCK_SUPPLIER_TOKEN` contains 1 to 4,096 bytes. It never contacts a supplier or authenticates the credential. No report command requires it. Try it with a synthetic value in an isolated environment:
+
+```sh
+kin build bin/supplier-ready.kin
+env -i STOCK_SUPPLIER_TOKEN=demo-only ./build/supplier-ready --allow-secret=STOCK_SUPPLIER_TOKEN
+```
+
+Success is silent (status 0). Missing, empty and oversized values all produce `Supplier credential unavailable` on stderr (status 1). The bytes need not be UTF-8. Kin rejects missing or incorrect grants, including `--allow-env` in place of `--allow-secret`, with status 2. The grant takes only the name, never the value.
 
 ## How the ledger works
 

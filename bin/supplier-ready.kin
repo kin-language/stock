@@ -1,0 +1,13 @@
+use Kin\IO\Env;
+use Kin\IO\Stderr;
+use Kin\Cli\ExitStatus;
+
+#[Effects(Effect::SecretRead, Effect::Stderr)]
+$ready = match (Env::readSecret('STOCK_SUPPLIER_TOKEN', maxBytes: 4096)) {
+    Ok($token) => true,
+    Err($failure) => false,
+};
+if (!$ready) {
+    Stderr::write("Supplier credential unavailable\n");
+    return ExitStatus::Failure;
+}
