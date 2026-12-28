@@ -1,0 +1,12 @@
+use Kin\IO\File;
+use Kin\IO\Stderr;
+use Kin\Cli\ExitStatus;
+use function App\Stock\binReport;
+
+#[Effects(Effect::FileRead, Effect::Stdout, Effect::Stderr)]
+($ok, $message) = binReport(File::readText('bins', maxBytes: 65536));
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;

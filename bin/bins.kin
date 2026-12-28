@@ -4,7 +4,7 @@ use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Cli\OptionKind;
 use Kin\Cli\Options;
-use function App\Stock\demoReport;
+use function App\Stock\binReport;
 
 #[Pure]
 function binOptions(List<String> $args): ?Options
@@ -39,13 +39,7 @@ if ($options->flags->contains('help')) {
     return ExitStatus::Success;
 }
 
-($ok, $message) = match (Stdin::readText(maxBytes: 65536)) {
-    Ok($text) => demoReport($text, defaultBin: $defaultBin),
-    Err(IoFailure::TooLarge) => (false, "Bin input exceeds 65536 bytes\n"),
-    Err(IoFailure::InvalidUtf8) => (false, "Bin input must be UTF-8\n"),
-    Err($error) => (false, "Cannot read bin assignments\n"),
-};
-
+($ok, $message) = binReport(Stdin::readText(maxBytes: 65536), defaultBin: $defaultBin);
 if (!$ok) {
     Stderr::write($message);
     return ExitStatus::Failure;

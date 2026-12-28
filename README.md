@@ -7,6 +7,19 @@ kin build bin/stock.kin
 ./build/stock
 ```
 
+## Read bin assignments from a file
+
+[bins-file](bin/bins-file.kin) requests one input named `bins`. Choose its path at launch. The [sample file](examples/bins.json) reproduces the demo report:
+
+```sh
+kin build bin/bins-file.kin
+./build/bins-file --allow-read=bins=examples/bins.json
+```
+
+Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths start in the launch directory. Kin rejects missing or extra grants, directories and final symlinks with status 2. Invalid content returns status 1 with a diagnostic on stderr. No stdin grant is needed.
+
+## Pipe bin assignments through stdin
+
 To supply your own bin assignments for the same journal, pipe a UTF-8 JSON object to [bin/bins.kin](bin/bins.kin):
 
 ```sh
@@ -32,7 +45,7 @@ Run `./build/bins --allow-stdin -- --help` to see usage without reading stdin. K
 | 1 | A diagnostic on stderr and nothing on stdout if reading or decoding the assignments fails. |
 | 2 | A diagnostic on stderr before reading input if the grant is missing or the arguments are invalid. |
 
-`kin permissions bin/bins.kin` lists `Args`, `Stdin`, `Stderr` and `Stdout`. The demo needs only stdout. Both scripts pass the JSON text to the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
+`kin permissions bin/bins.kin` lists `Args`, `Stdin`, `Stderr` and `Stdout`. The demo needs only stdout. All three scripts use the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
 
 ## How the ledger works
 
