@@ -97,6 +97,27 @@ kin build bin/checksum.kin
 
 The two exports above produce the same 64 lowercase hex digits. The command hashes the exact bytes, including line endings, up to the same 1 MiB limit as the exports. A checksum helps detect changes. It cannot authenticate the sender.
 
+## Encrypt and reopen a demo report
+
+[seal-report](bin/seal-report.kin) encrypts up to 1 MiB of report bytes. [open-report](bin/open-report.kin) writes the original bytes only after authentication succeeds. Both commands bind the report to `stock:demo:warehouse-1:report` in code, independent of the incoming data. This prevents opening a different warehouse's report under that context. It doesn't prevent replay within the same warehouse.
+
+This Bash example uses the synthetic report and a fresh key for one pipeline. It saves neither the key nor the encrypted report. `cmp` exits silently when the recovered bytes match.
+
+```bash
+kin build bin/seal-report.kin
+kin build bin/open-report.kin
+(
+    set -eo pipefail
+    STOCK_REPORT_KEY=$(openssl rand -base64 32)
+    export STOCK_REPORT_KEY
+    ./build/seal-report --allow-stdin-bytes --allow-stdout-bytes --allow-encrypt=STOCK_REPORT_KEY < expected.txt |
+        ./build/open-report --allow-stdin-bytes --allow-stdout-bytes --allow-decrypt=STOCK_REPORT_KEY |
+        cmp - expected.txt
+)
+```
+
+The grants name the key without carrying its value. A wrong key, mismatched context or damaged envelope returns status 1 without output. Missing or incorrect grants return status 2.
+
 ## Pipe bin assignments through stdin
 
 To supply your own bin assignments for the same journal, pipe a UTF-8 JSON object to [bin/bins.kin](bin/bins.kin):

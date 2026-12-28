@@ -1,0 +1,17 @@
+use Kin\Cli\ExitStatus;
+use Kin\Crypto\Cipher;
+use Kin\IO\Stdin;
+use Kin\IO\Stdout;
+
+// Allow the 1 MiB report plus the 32-byte KIN1 envelope overhead.
+#[Effects(Effect::StdinBytes, Effect::Decrypt, Effect::StdoutBytes)]
+return match (Stdin::readBytes(maxBytes: 1048608)) {
+    Ok($envelope) => match (Cipher::decrypt('STOCK_REPORT_KEY', $envelope, context: 'stock:demo:warehouse-1:report')) {
+        Ok($report) => match (Stdout::writeBytes($report)) {
+            Ok($written) => ExitStatus::Success,
+            Err($error) => ExitStatus::Failure,
+        },
+        Err($error) => ExitStatus::Failure,
+    },
+    Err($error) => ExitStatus::Failure,
+};

@@ -1,0 +1,16 @@
+use Kin\Cli\ExitStatus;
+use Kin\Crypto\Cipher;
+use Kin\IO\Stdin;
+use Kin\IO\Stdout;
+
+#[Effects(Effect::StdinBytes, Effect::Encrypt, Effect::StdoutBytes)]
+return match (Stdin::readBytes(maxBytes: 1048576)) {
+    Ok($report) => match (Cipher::encrypt('STOCK_REPORT_KEY', $report, context: 'stock:demo:warehouse-1:report')) {
+        Ok($envelope) => match (Stdout::writeBytes($envelope)) {
+            Ok($written) => ExitStatus::Success,
+            Err($error) => ExitStatus::Failure,
+        },
+        Err($error) => ExitStatus::Failure,
+    },
+    Err($error) => ExitStatus::Failure,
+};
