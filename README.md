@@ -7,6 +7,29 @@ kin build bin/stock.kin
 ./build/stock
 ```
 
+## Serve the reorder list locally (optional)
+
+[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. The server build needs Blood 0.0.25’s `http` package in the SDK cache. If needed, run `blood pkg add http --dry-run` from the Kin compiler directory to populate the cache without changing its manifest.
+
+The dry run can report `authority approval required` after fetching the packages. Kin supplies the grants for its frozen server build, so you don't need to add a dependency to the compiler.
+
+```sh
+kin permissions bin/stock-server.kin
+kin build bin/stock-server.kin
+./build/stock-server --allow-http-listen=127.0.0.1:8080
+```
+
+From a second terminal on the same machine:
+
+```sh
+curl --noproxy '*' http://127.0.0.1:8080/reorder
+# Reorder: Cocoa, Coffee, Mint
+curl --noproxy '*' -i http://127.0.0.1:8080/health
+# HTTP/1.1 204 No Content
+```
+
+Each request gets a fresh router. `/reorder` replays the demo ledger and uses the report’s low-stock ordering. Both routes accept GET and HEAD. Other local processes can reach this development server, so use synthetic data only. Stop it with Ctrl+C.
+
 ## Build a reorder link
 
 [reorder-link](bin/reorder-link.kin) prints a URL for the report's low-stock products. It uses a reserved example host and makes no network request or purchase.

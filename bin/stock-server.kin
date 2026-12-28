@@ -1,0 +1,54 @@
+use Kin\Binary\Bytes;
+use Kin\Cli\ExitStatus;
+use Kin\Http\Header;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Server;
+use Kin\Http\Status;
+use App\Stock\Ledger;
+use function App\Stock\demoLedger;
+use function App\Stock\stockLists;
+
+final class StockRouter {
+    public function __construct(private readonly Request $request) {}
+
+    public function respond(): Result<Response, HttpFailure> {
+        $path = $this->request->url->encodedPath();
+        if ($path != '/health' && $path != '/reorder') {
+            return Response::create(Status::create(404)?);
+        }
+        if ($this->request->method != Method::Get && $this->request->method != Method::Head) {
+            return Response::create(Status::create(405)?, headers: [new Header('Allow', 'GET, HEAD')]);
+        }
+        if ($path == '/health') { return Response::create(Status::create(204)?); }
+
+        ?Ledger $ledger = match (demoLedger(caseSize: 3)) {
+            Ok($book) => $book,
+            Err($error) => null,
+        };
+        if ($ledger == null) { return Response::create(Status::create(500)?); }
+        ($skus, $available) = stockLists($ledger);
+        ?Bytes $body = match (Bytes::fromUtf8('Reorder: ' . $skus->join(', ') . "\n")) {
+            Ok($bytes) => $bytes,
+            Err($error) => null,
+        };
+        if ($body == null) { return Response::create(Status::create(500)?); }
+        return Response::create(Status::create(200)?,
+            headers: [new Header('Content-Type', 'text/plain; charset=utf-8')], body: $body);
+    }
+}
+
+#[Pure]
+function handle(Request $request): Result<Response, HttpFailure> {
+    $router = new StockRouter($request);
+    return $router->respond();
+}
+
+#[Effects(Effect::HttpListen)]
+return match (Server::serve(handle(...), listen: '127.0.0.1:8080',
+    maxBodyBytes: 1024, readTimeoutMs: 3000, writeTimeoutMs: 3000)) {
+    Ok($served) => ExitStatus::Success,
+    Err($failure) => ExitStatus::Failure,
+};
