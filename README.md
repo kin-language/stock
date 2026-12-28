@@ -40,6 +40,19 @@ Reorder: Cocoa, Coffee, Mint
 
 `Request::create` validates the GET request. `Response::create` checks the status, headers and UTF-8 body together. Both messages stay in memory. The preview needs no additional grants.
 
+## Check a supplier catalog (optional HTTPS)
+
+[supplier-status](bin/supplier-status.kin) uses `Client::send` to request `GET https://supply.example/catalog`. It sends no credentials or ledger data. The host is reserved for examples, so don't expect a live response. Inspect and build it offline with libcurl development headers installed (`libcurl4-openssl-dev` on Debian):
+
+```sh
+kin permissions bin/supplier-status.kin
+kin build bin/supplier-status.kin
+```
+
+Running `./build/supplier-status --allow-http=GET@https://supply.example` permits a real network attempt. The grant covers GET on every path and query at that exact origin. Without it, Kin exits with status 2 before the script runs. The stock report and reorder preview remain offline.
+
+The command allows three seconds and up to 65,536 response body bytes. It prints only the HTTP status and exits 0 for 2xx or 1 for other responses. A request failure writes a diagnostic to stderr and exits 1.
+
 ## Pick a product for a blind count
 
 [spot-check](bin/spot-check.kin) prints one ticket with a UUID, a six-digit hexadecimal tag and a SKU. It leaves the expected balance off the ticket so the person counting can record what they find first.

@@ -1,0 +1,34 @@
+use Kin\Cli\ExitStatus;
+use Kin\Http\Client;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Url;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::HttpSend, Effect::Stdout, Effect::Stderr)]
+?Request $request = match (Url::parse('https://supply.example/catalog')) {
+    Ok($url) => match (Request::create(Method::Get, $url)) {
+        Ok($get) => $get,
+        Err($error) => null,
+    },
+    Err($error) => null,
+};
+if ($request == null) {
+    Stderr::write("Invalid supplier request\n");
+    return ExitStatus::Failure;
+}
+
+?Response $response = match (Client::send($request, method: Method::Get,
+    origin: 'https://supply.example', timeoutMs: 3000, maxResponseBytes: 65536)) {
+    Ok($reply) => $reply,
+    Err($error) => null,
+};
+if ($response == null) {
+    Stderr::write("Supplier request failed\n");
+    return ExitStatus::Failure;
+}
+echo "HTTP {$response->status->code}\n";
+if (!$response->status->successful()) {
+    return ExitStatus::Failure;
+}
