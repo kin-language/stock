@@ -56,8 +56,7 @@ function productList(List<SkuRow<Stock>> $rows): Result<Html, HtmlFailure> {
 
 function stockView(Ledger $ledger): Result<Html, HtmlFailure> {
     ($low, $available) = stockRows($ledger);
-    return Html::render('<h1>Stock overview</h1><h2>Reorder first</h2>{{ low }}<h2>Above reserve</h2>{{ available }}',
-        low: productList($low)?, available: productList($available)?);
+    return Html::view('stock.overview', low: productList($low)?, available: productList($available)?);
 }
 
 function summary(): Result<Response, HttpFailure> {
