@@ -25,7 +25,7 @@ use function App\Stock\stockRows;
 
 enum Action {
     case Index; case Health; case Summary; case Reorder; case BalanceQuery; case BalanceBody;
-    case ShowThresholds; case ClearThresholds;
+    case ShowThresholds; case ClearThresholds; case Review; case Advance; case Restart; case EndReview;
 }
 
 #[Json] #[Record] final class BalanceLookup {
@@ -137,28 +137,36 @@ function links(Router<Action> $router, Url $origin): Result<String, LinkFailure>
     return Ok("Health: {$health}\nReorder: " . $reorder->toString() . "\n");
 }
 
-function respond(Request $request, Router<Action> $router, Action $action): Result<Response, HttpFailure> {
+function keep(Result<Response, HttpFailure> $response): Result<SessionReply<ReorderReview>, HttpFailure> {
+    return Ok(SessionReply::Keep($response?));
+}
+
+function respond(Request $request, Router<Action> $router, Action $action, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
     return match ($action) {
-        Action::Index => match (Url::parse('https://127.0.0.1:8443')) {
+        Action::Index => keep(match (Url::parse('https://127.0.0.1:8443')) {
             Ok($origin) => match (links($router, $origin)) {
                 Ok($text) => Response::text($text),
                 Err($error) => Response::empty(500),
             },
             Err($error) => Response::empty(500),
-        },
-        Action::Health => Response::empty(),
-        Action::Summary => match ($request->formQuery()) {
+        }),
+        Action::Health => keep(Response::empty()),
+        Action::Summary => keep(match ($request->formQuery()) {
             Ok($fields) => summary($fields, ($request->cookie('stock_show_reorder_at') ?? '') == '1'),
             Err($error) => Response::text('Invalid stock filters', status: 400),
-        },
-        Action::ShowThresholds => (Response::empty()?)->withCookie('stock_show_reorder_at', '1', maxAge: 86400),
-        Action::ClearThresholds => (Response::empty()?)->withoutCookie('stock_show_reorder_at'),
-        Action::Reorder => reorder(),
-        Action::BalanceQuery => match ($request->query()) {
+        }),
+        Action::ShowThresholds => keep((Response::empty()?)->withCookie('stock_show_reorder_at', '1', maxAge: 86400)),
+        Action::ClearThresholds => keep((Response::empty()?)->withoutCookie('stock_show_reorder_at')),
+        Action::Reorder => keep(reorder()),
+        Action::BalanceQuery => keep(match ($request->query()) {
             Ok($fields) => balanceFields($fields),
             Err($error) => Response::empty(400),
-        },
-        Action::BalanceBody => balanceBody($request),
+        }),
+        Action::BalanceBody => keep(balanceBody($request)),
+        Action::Review => review($action, $session),
+        Action::Advance => review($action, $session),
+        Action::Restart => review($action, $session),
+        Action::EndReview => Ok(SessionReply::Destroy(Response::empty()?)),
     };
 }
 
@@ -167,33 +175,26 @@ function reviewAt(List<String> $skus, Int $reviewed): ReorderReview {
     return new ReorderReview($reviewed, $next);
 }
 
-#[Pure]
-function handle(Request $request, Router<Action> $table, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
-    if ($request->url->encodedPath() != '/reorder/review') {
-        $response = $table->dispatch($request, fn ($req, $hit) => respond($req, $table, $hit->action), middleware: [])?;
-        return Ok(SessionReply::Keep($response));
-    }
-    if ($request->method == Method::Delete) {
-        return Ok(SessionReply::Destroy(Response::empty()?));
-    }
+function review(Action $action, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
     $ledger = loadLedger();
-    if ($ledger == null) { return Ok(SessionReply::Keep(Response::empty(500)?)); }
+    if ($ledger == null) { return keep(Response::empty(500)); }
     ($skus, $available) = stockLists($ledger);
     $start = reviewAt($skus, 0);
     $review = $session->value() ?? $start;
-    if ($request->method == Method::Put) {
+    if ($action == Action::Restart) {
         return Ok(SessionReply::Rotate(Response::json($start)?, $start));
     }
-    if ($request->method == Method::Patch) {
-        if ($review->nextSku == null) { return Ok(SessionReply::Keep(Response::json($review)?)); }
+    if ($action == Action::Advance && $review->nextSku != null) {
         $next = reviewAt($skus, $review->reviewed + 1);
         return Ok(SessionReply::Save(Response::json($next)?, $next));
     }
-    if ($request->method == Method::Get || $request->method == Method::Head) {
-        return Ok(SessionReply::Keep(Response::json($review)?));
-    }
-    $denied = (Response::empty(405)?)->withHeader('Allow', 'GET, HEAD, PUT, PATCH, DELETE')?;
-    return Ok(SessionReply::Keep($denied));
+    return keep(Response::json($review));
+}
+
+#[Pure]
+function handle(Request $request, Router<Action> $table, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
+    return $table->dispatchSession<ReorderReview>($request,
+        fn ($req, $hit) => respond($req, $table, $hit->action, $session), middleware: []);
 }
 
 #[Effects(Effect::HttpsListen, Effect::Session)]
@@ -204,6 +205,10 @@ return match (Router::create([
     new Route(Method::Put, '/preferences/reorder-at', Action::ShowThresholds),
     new Route(Method::Delete, '/preferences/reorder-at', Action::ClearThresholds),
     new Route(Method::Get, '/reorder', Action::Reorder, name: 'stock.reorder'),
+    new Route(Method::Get, '/reorder/review', Action::Review),
+    new Route(Method::Patch, '/reorder/review', Action::Advance),
+    new Route(Method::Put, '/reorder/review', Action::Restart),
+    new Route(Method::Delete, '/reorder/review', Action::EndReview),
     new Route(Method::Get, '/balance', Action::BalanceQuery),
     new Route(Method::Post, '/balance', Action::BalanceBody),
 ])) {

@@ -52,56 +52,72 @@ The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a
 
 The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generate links from the same routes that handle requests. The absolute link uses the fixed loopback origin. `/reorder` replays the demo ledger and uses the report’s low-stock ordering.
 
-The server validates its route table once before binding. An invalid table exits with status 1. Kin’s router matches the path first, then the method. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
-
-Every POST, PUT, PATCH and DELETE needs exactly one `Origin: https://127.0.0.1:8443` header, even for a balance lookup. A missing, duplicate or mismatched origin returns 403 before dispatch. This check does not authenticate clients.
+The server validates its route table once before binding. An invalid table exits with status 1. `dispatchSession<ReorderReview>` routes every request, including review progress. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
 
 Other local processes can reach this development server, so use synthetic data only. When finished, stop it with Ctrl+C in the first terminal and run `rm -f "$tls/stock.key" "$tls/stock.pem" && rmdir "$tls"` there.
+
+### Prepare the client for writes
+
+Every POST, PUT, PATCH and DELETE needs exactly one `Origin: https://127.0.0.1:8443` and a CSRF token, even for a balance lookup. In the second terminal, use curl 7.84 or newer and keep the same private cookie jar for the examples below.
+
+```sh
+jar=$(mktemp /dev/shm/stock-jar.XXXXXXXX) || exit 1
+client() { stock -fsS -b "$jar" -c "$jar" -H "Origin: $base" "$@"; }
+fetch_token() {
+  client -H 'X-CSRF-Token: Fetch' -o /dev/null -w '%header{x-csrf-token}' "$base/"
+}
+stock_write() (
+  token=$(fetch_token) && test -n "$token" || exit 1
+  printf 'X-CSRF-Token: %s\n' "$token" | client -H @- "$@"
+)
+```
+
+`fetch_token` sends a GET and saves the nonce cookie. `stock_write` fetches before each write, so the next request uses a fresh token after the first save, rotation, deletion, expiry or restart. A missing or invalid proof or origin returns 403 before dispatch. Don’t retry writes automatically or put tokens in URLs. These checks do not authenticate clients.
 
 ### Show reorder thresholds
 
 `PUT /preferences/reorder-at` tells the client to remember `stock_show_reorder_at=1` for one day. The overview then shows each product’s reorder threshold beside its balance. `DELETE` clears the preference. Filtering with GET never changes it. This cookie holds no secrets or session data: browsers share cookies across ports on the same host.
 
-Kin adds `Secure` when setting and deleting the cookie. Try both views with a temporary cookie jar in the second terminal. This changes only curl’s view, leaving your browser alone.
+Kin adds `Secure` when setting and deleting the cookie. This changes only curl’s view, leaving your browser alone.
 
 ```sh
-jar=$(mktemp)
-stock -i -H "Origin: $base" -c "$jar" -X PUT "$base/preferences/reorder-at"
-stock -b "$jar" "$base/stock?q=i&low=1"  # Mint includes (reorder at 3)
-stock -i -H "Origin: $base" -b "$jar" -c "$jar" -X DELETE "$base/preferences/reorder-at"
-stock -b "$jar" "$base/stock?q=i&low=1"  # Mint shows only its balance
-rm -f "$jar"
+stock_write -X PUT "$base/preferences/reorder-at"
+client "$base/stock?q=i&low=1"  # Mint includes (reorder at 3)
+stock_write -X DELETE "$base/preferences/reorder-at"
+client "$base/stock?q=i&low=1"  # Mint shows only its balance
 ```
 
 ### Look up a balance
 
-`/balance` reads one nonempty, case-sensitive `sku` without changing the ledger. GET and HEAD use `query()` only. POST reads only the body with `form()` or `json<BalanceLookup>()`. A query value cannot supply a missing body field or override one.
+`/balance` reads one nonempty, case-sensitive `sku` without changing the ledger. GET and HEAD use `query()` only. POST reads only the body with `form()` or `json<BalanceLookup>()`. URL-encoded POST needs one `_token` field instead of the token header. Kin removes that field before dispatch. JSON uses the header as usual.
 
 ```sh
 stock "$base/balance?sku=Tea"
 # Tea: 7
-stock -H "Origin: $base" -d 'sku=Coffee' "$base/balance?sku=Tea"
+(
+  token=$(fetch_token) && test -n "$token" || exit 1
+  printf '%s' "$token" | client --data-urlencode _token@- -d 'sku=Coffee' "$base/balance?sku=Tea"
+)
 # Coffee: 5
-stock -H "Origin: $base" -H 'Content-Type: application/json' -d '{"sku":"Cocoa"}' "$base/balance"
+stock_write -H 'Content-Type: application/json' -d '{"sku":"Cocoa"}' "$base/balance"
 # Cocoa: 0
 ```
 
-Missing, duplicate, extra or malformed fields return 400. An unknown SKU returns 404. POST accepts `application/x-www-form-urlencoded` or `application/json`, optionally with a UTF-8 charset. Other media types, including `application/problem+json`, return 415. The listener rejects bodies over 1,024 bytes with 413.
+After CSRF validation, missing, duplicate, extra or malformed SKU fields return 400. An unknown SKU returns 404. POST accepts `application/x-www-form-urlencoded` or `application/json`, optionally with a UTF-8 charset. Other media types, including `application/problem+json`, return 415. The listener rejects bodies over 1,024 bytes (including `_token`) with 413.
 
 ### Review low stock one SKU at a time
 
 `/reorder/review` tracks progress through Cocoa, Coffee and Mint without changing balances or placing orders. GET shows the next SKU without starting a session. PATCH marks it reviewed and saves the next one. Once `nextSku` is `null`, further PATCH requests leave the count at three. PUT restarts the review with a new session ID. DELETE revokes it.
 
 ```sh
-jar=$(mktemp)
-review() { stock -b "$jar" -c "$jar" -H "Origin: $base" -X "$1" "$base/reorder/review"; echo; }
-review GET     # {"reviewed":0,"nextSku":"Cocoa"}
-review PATCH   # {"reviewed":1,"nextSku":"Coffee"}
-review GET     # Still Coffee
-review PATCH   # Mint
-review PATCH   # {"reviewed":3,"nextSku":null}
-review PUT     # Back to Cocoa
-review DELETE  # 204, no body
+review=$base/reorder/review
+client "$review"                 # {"reviewed":0,"nextSku":"Cocoa"}
+stock_write -X PATCH "$review"   # {"reviewed":1,"nextSku":"Coffee"}
+client "$review"                 # Still Coffee
+stock_write -X PATCH "$review"   # Mint
+stock_write -X PATCH "$review"   # {"reviewed":3,"nextSku":null}
+stock_write -X PUT "$review"     # Back to Cocoa
+stock_write -X DELETE "$review"  # 204, no body
 rm -f "$jar"
 ```
 
