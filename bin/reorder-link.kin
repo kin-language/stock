@@ -1,7 +1,14 @@
+use Kin\Binary\Bytes;
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Http\Header;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
 use Kin\Http\Query;
 use Kin\Http\QueryField;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Status;
 use Kin\Http\Url;
 use Kin\Http\UrlFailure;
 use Kin\IO\Stderr;
@@ -17,11 +24,26 @@ function reorderLink(String $warehouse, Query $items): Result<Url, UrlFailure>
     return $destination->withQuery($items);
 }
 
+#[Pure]
+function preview(Url $link, Bytes $body): Result<String, HttpFailure>
+{
+    $request = Request::create(Method::Get, $link, headers: [new Header('Accept', 'text/plain')])?;
+    $status = Status::create(200)?;
+    $response = Response::create($status, headers: [new Header('Content-Type', 'text/plain; charset=utf-8')], body: $body)?;
+    $accept = $request->singleHeader('accept')?;
+    $type = $response->singleHeader('content-type')?;
+    $text = $request->method->value . ' ' . $request->url->toString() . "\n";
+    $text = $text . 'Accept: ' . ($accept ?? '') . "\n\n";
+    $text = $text . "Simulated response: {$response->status->code}\n";
+    return Ok($text . 'Content-Type: ' . ($type ?? '') . "\n\n");
+}
+
 #[Effects(Effect::Args, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $warehouse = $args[0] ?? '';
-if ($args->count() != 1 || $warehouse->isEmpty()) {
-    Stderr::write("Usage: reorder-link -- WAREHOUSE\n");
+$showPreview = $args->count() == 2 && ($args[1] ?? '') == '--preview';
+if (($args->count() != 1 && !$showPreview) || $warehouse->isEmpty()) {
+    Stderr::write("Usage: reorder-link -- WAREHOUSE [--preview]\n");
     return ExitStatus::Usage;
 }
 
@@ -54,4 +76,21 @@ if ($link == null) {
     Stderr::write("Invalid warehouse for reorder link\n");
     return ExitStatus::Usage;
 }
-echo $link->toString() . "\n";
+if (!$showPreview) {
+    echo $link->toString() . "\n";
+    return ExitStatus::Success;
+}
+
+$body = 'Reorder: ' . $skus->join(', ') . "\n";
+?String $headers = match (Bytes::fromUtf8($body)) {
+    Ok($bytes) => match (preview($link, $bytes)) {
+        Ok($text) => $text,
+        Err($error) => null,
+    },
+    Err($error) => null,
+};
+if ($headers == null) {
+    Stderr::write("Could not build reorder preview\n");
+    return ExitStatus::Failure;
+}
+echo $headers . $body;

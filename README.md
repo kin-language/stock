@@ -22,6 +22,24 @@ https://supply.example/reorder/Z%C3%BCrich%20%2F%20West?sku=Cocoa&sku=Coffee&sku
 
 Pass the warehouse name as plain text. `Url::appendSegment` keeps the slash inside one path segment. `Query::fromFields` preserves one `sku` field per product in the report's reorder priority, including the tie between Coffee and Mint.
 
+Add `--preview` after the warehouse name to see the request and a simulated supplier response:
+
+```sh
+./build/reorder-link -- Basel --preview
+```
+
+```text
+GET https://supply.example/reorder/Basel?sku=Cocoa&sku=Coffee&sku=Mint
+Accept: text/plain
+
+Simulated response: 200
+Content-Type: text/plain; charset=utf-8
+
+Reorder: Cocoa, Coffee, Mint
+```
+
+`Request::create` validates the GET request. `Response::create` checks the status, headers and UTF-8 body together. Both messages stay in memory. The preview needs no additional grants.
+
 ## Pick a product for a blind count
 
 [spot-check](bin/spot-check.kin) prints one ticket with a UUID, a six-digit hexadecimal tag and a SKU. It leaves the expected balance off the ticket so the person counting can record what they find first.
