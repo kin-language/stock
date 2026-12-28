@@ -53,6 +53,20 @@ Running `./build/supplier-status --allow-http=GET@https://supply.example` permit
 
 The command allows three seconds and up to 65,536 response body bytes. It prints only the HTTP status and exits 0 for 2xx or 1 for other responses. A request failure writes a diagnostic to stderr and exits 1.
 
+### Try bearer authorization offline
+
+[supplier-bearer](bin/supplier-bearer.kin) checks the same catalog with `Client::sendBearer`. It uses a dedicated demo name, `STOCK_DEMO_TOKEN`. Never supply a real credential. Both runs below deliberately exit 1 before DNS: the first reports a missing token and the second rejects a space in the synthetic value.
+
+```sh
+kin permissions bin/supplier-bearer.kin
+kin build bin/supplier-bearer.kin
+grant=--allow-http-bearer=STOCK_DEMO_TOKEN:GET@https://supply.example
+env -i ./build/supplier-bearer "$grant"
+env -i STOCK_DEMO_TOKEN='invalid example' ./build/supplier-bearer "$grant"
+```
+
+Kin requires the exact credential name, method and origin together. Separate HTTP and secret grants won't work. Within a script, a credential name can target only one origin, including its port. A valid token permits a real network attempt and can reach any path on that origin. The command prints only the status, including HTTP 401 or 403, and never retries anonymously.
+
 ## Pick a product for a blind count
 
 [spot-check](bin/spot-check.kin) prints one ticket with a UUID, a six-digit hexadecimal tag and a SKU. It leaves the expected balance off the ticket so the person counting can record what they find first.

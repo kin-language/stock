@@ -1,0 +1,36 @@
+use Kin\Cli\ExitStatus;
+use Kin\Http\Client;
+use Kin\Http\ClientFailure;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Url;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::HttpBearer, Effect::Stdout, Effect::Stderr)]
+?Request $request = match (Url::parse('https://supply.example/catalog')) {
+    Ok($url) => match (Request::create(Method::Get, $url)) {
+        Ok($get) => $get,
+        Err($error) => null,
+    },
+    Err($error) => null,
+};
+if ($request == null) {
+    Stderr::write("Invalid supplier request\n");
+    return ExitStatus::Failure;
+}
+
+($code, $errorMessage) = match (Client::sendBearer($request, token: 'STOCK_DEMO_TOKEN',
+    method: Method::Get, origin: 'https://supply.example', timeoutMs: 3000, maxResponseBytes: 65536)) {
+    Ok($reply) => ($reply->status->code, ''),
+    Err(ClientFailure::MissingCredential) => (0, 'Missing STOCK_DEMO_TOKEN'),
+    Err(ClientFailure::InvalidCredential) => (0, 'Invalid STOCK_DEMO_TOKEN'),
+    Err($failure) => (0, 'Supplier request failed'),
+};
+if (!$errorMessage->isEmpty()) {
+    Stderr::write($errorMessage . "\n");
+    return ExitStatus::Failure;
+}
+echo "HTTP {$code}\n";
+if ($code >= 300) {
+    return ExitStatus::Failure;
+}
