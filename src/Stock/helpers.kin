@@ -1,7 +1,7 @@
 namespace App\Stock;
 
 #[Pure]
-function demoReport(String $assignments): String
+function demoReport(String $assignments): (Bool, String)
 {
     // Chai's malformed price leaves it out of the catalog.
     readonly $caseSize = 3;
@@ -40,7 +40,7 @@ function demoReport(String $assignments): String
 
     return match ($prices->keyBy(fn ($row) => $row->sku)) {
         Ok($catalog) => replay($catalog, $importer, $journal, $caseSize, $assignments),
-        Err(IndexFailure::DuplicateKey($first, $duplicate)) => "Duplicate price SKU at indexes {$first} and {$duplicate}\n",
+        Err(IndexFailure::DuplicateKey($first, $duplicate)) => (false, "Duplicate price SKU at indexes {$first} and {$duplicate}\n"),
     };
 }
 
@@ -50,7 +50,7 @@ function replay(
     List<SkuRow<Movement<Int>>> $journal,
     Int $caseSize,
     String $assignments
-): String {
+): (Bool, String) {
     $book = new Ledger(items: [], rejections: []);
     foreach ($catalog as $sku => $row) {
         $book = $importer->apply($book, $row);
@@ -60,16 +60,16 @@ function replay(
     }
 
     return match (Json::decode<Map<String, ?Bin>>($assignments)) {
-        Ok($bins) => stockReport($book, $caseSize, $bins),
-        Err(JsonFailure::Syntax($offset)) => "Invalid bin JSON at byte {$offset}\n",
-        Err(JsonFailure::DuplicateKey($path)) => "Duplicate bin key at {$path}\n",
-        Err(JsonFailure::UnknownField($path)) => "Unknown bin field at {$path}\n",
-        Err(JsonFailure::MissingField($path)) => "Missing bin field at {$path}\n",
-        Err(JsonFailure::WrongType($path)) => match ($path->isEmpty()) {
+        Ok($bins) => (true, stockReport($book, $caseSize, $bins)),
+        Err(JsonFailure::Syntax($offset)) => (false, "Invalid bin JSON at byte {$offset}\n"),
+        Err(JsonFailure::DuplicateKey($path)) => (false, "Duplicate bin key at {$path}\n"),
+        Err(JsonFailure::UnknownField($path)) => (false, "Unknown bin field at {$path}\n"),
+        Err(JsonFailure::MissingField($path)) => (false, "Missing bin field at {$path}\n"),
+        Err(JsonFailure::WrongType($path)) => (false, match ($path->isEmpty()) {
             true => "Expected a JSON object keyed by SKU\n",
             false => "Wrong bin type at {$path}\n",
-        },
-        Err($error) => "Could not decode bin assignments\n",
+        }),
+        Err($error) => (false, "Could not decode bin assignments\n"),
     };
 }
 

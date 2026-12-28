@@ -2,4 +2,5 @@ use function App\Stock\demoReport;
 
 // Omitted SKUs use the main bin. Null clears the assignment.
 #[Effects(Effect::Stdout)]
-echo demoReport('{"Coffee":{"label":"Zürich / B-12"},"Cocoa":null,"Mint":{"label":"0"}}');
+($ok, $message) = demoReport('{"Coffee":{"label":"Zürich / B-12"},"Cocoa":null,"Mint":{"label":"0"}}');
+echo $message;

@@ -14,9 +14,15 @@ kin build bin/bins.kin
 printf '%s\n' '{"Tea":{"label":"Basel / A-3"},"Coffee":null}' | ./build/bins --allow-stdin
 ```
 
-Tea moves to `A-3`, Coffee becomes `Unassigned` and the other products use `Main`. The reader accepts up to 65,536 bytes including the newline. Without `--allow-stdin`, the binary exits with status 2 before reading or printing a report.
+Tea moves to `A-3`, Coffee becomes `Unassigned` and the other products use `Main`. The reader accepts up to 65,536 bytes including the newline.
 
-`kin permissions bin/bins.kin` lists stdin and stdout. The demo needs only stdout. Both scripts pass the JSON text to the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
+| Exit status | What `bins` writes |
+| --- | --- |
+| 0 | The report on stdout, including any rejected journal entries. |
+| 1 | A diagnostic on stderr and nothing on stdout if reading or decoding the assignments fails. |
+| 2 | A permission diagnostic on stderr before reading input if `--allow-stdin` is missing. |
+
+`kin permissions bin/bins.kin` lists stdin, stderr and stdout. The demo needs only stdout. Both scripts pass the JSON text to the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
 
 ## How the ledger works
 

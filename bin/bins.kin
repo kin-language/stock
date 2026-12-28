@@ -1,10 +1,18 @@
 use Kin\IO\Stdin;
+use Kin\IO\Stderr;
+use Kin\Cli\ExitStatus;
 use function App\Stock\demoReport;
 
-#[Effects(Effect::Stdin, Effect::Stdout)]
-echo match (Stdin::readText(maxBytes: 65536)) {
+#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+($ok, $message) = match (Stdin::readText(maxBytes: 65536)) {
     Ok($text) => demoReport($text),
-    Err(IoFailure::TooLarge) => "Bin input exceeds 65536 bytes\n",
-    Err(IoFailure::InvalidUtf8) => "Bin input must be UTF-8\n",
-    Err($error) => "Cannot read bin assignments\n",
+    Err(IoFailure::TooLarge) => (false, "Bin input exceeds 65536 bytes\n"),
+    Err(IoFailure::InvalidUtf8) => (false, "Bin input must be UTF-8\n"),
+    Err($error) => (false, "Cannot read bin assignments\n"),
 };
+
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
