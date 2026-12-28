@@ -86,7 +86,7 @@ Content-Type: text/plain; charset=utf-8
 Reorder: Cocoa, Coffee, Mint
 ```
 
-`Request::create` validates the GET request. `Response::create` checks the status, headers and UTF-8 body together. Both messages stay in memory. The preview needs no additional grants.
+`Request::create` validates the GET request. `Response::text` builds the simulated UTF-8 response. Both messages stay in memory. The preview needs no additional grants.
 
 ## Check a supplier catalog (optional HTTPS)
 

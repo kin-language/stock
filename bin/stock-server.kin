@@ -1,6 +1,4 @@
-use Kin\Binary\Bytes;
 use Kin\Cli\ExitStatus;
-use Kin\Http\Header;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\LinkFailure;
@@ -12,7 +10,6 @@ use Kin\Http\Response;
 use Kin\Http\Route;
 use Kin\Http\Router;
 use Kin\Http\Server;
-use Kin\Http\Status;
 use Kin\Http\Url;
 use App\Stock\Ledger;
 use function App\Stock\demoLedger;
@@ -45,28 +42,28 @@ function loadLedger(): ?Ledger {
 
 function reorder(): Result<Response, HttpFailure> {
     $ledger = loadLedger();
-    if ($ledger == null) { return Response::create(Status::create(500)?); }
+    if ($ledger == null) { return Response::empty(500); }
     ($skus, $available) = stockLists($ledger);
-    return plainText('Reorder: ' . $skus->join(', ') . "\n");
+    return Response::text('Reorder: ' . $skus->join(', ') . "\n");
 }
 
 function balance(String $sku): Result<Response, HttpFailure> {
-    if ($sku->isEmpty()) { return Response::create(Status::create(400)?); }
+    if ($sku->isEmpty()) { return Response::empty(400); }
     $ledger = loadLedger();
-    if ($ledger == null) { return Response::create(Status::create(500)?); }
+    if ($ledger == null) { return Response::empty(500); }
     ?Int $units = match ($ledger->items[$sku]) {
         Some($stock) => $stock->balance(),
         None => null,
     };
-    if ($units == null) { return Response::create(Status::create(404)?); }
-    return plainText("{$sku}: {$units}\n");
+    if ($units == null) { return Response::empty(404); }
+    return Response::text("{$sku}: {$units}\n");
 }
 
 function balanceFields(Query $fields): Result<Response, HttpFailure> {
-    if ($fields->fields()->count() != 1) { return Response::create(Status::create(400)?); }
+    if ($fields->fields()->count() != 1) { return Response::empty(400); }
     return match ($fields->all('sku')[0]) {
         Some($field) => balance($field->value ?? ''),
-        None => Response::create(Status::create(400)?),
+        None => Response::empty(400),
     };
 }
 
@@ -75,21 +72,11 @@ function balanceBody(Request $request): Result<Response, HttpFailure> {
         Ok($lookup) => balance($lookup->sku),
         Err(InputFailure::UnsupportedMediaType) => match ($request->form()) {
             Ok($fields) => balanceFields($fields),
-            Err(InputFailure::UnsupportedMediaType) => Response::create(Status::create(415)?),
-            Err($error) => Response::create(Status::create(400)?),
+            Err(InputFailure::UnsupportedMediaType) => Response::empty(415),
+            Err($error) => Response::empty(400),
         },
-        Err($error) => Response::create(Status::create(400)?),
+        Err($error) => Response::empty(400),
     };
-}
-
-function plainText(String $text): Result<Response, HttpFailure> {
-    ?Bytes $body = match (Bytes::fromUtf8($text)) {
-        Ok($bytes) => $bytes,
-        Err($error) => null,
-    };
-    if ($body == null) { return Response::create(Status::create(500)?); }
-    return Response::create(Status::create(200)?,
-        headers: [new Header('Content-Type', 'text/plain; charset=utf-8')], body: $body);
 }
 
 function links(Router<Action> $router, Url $origin): Result<String, LinkFailure> {
@@ -102,16 +89,16 @@ function respond(Request $request, Router<Action> $router, Action $action): Resu
     return match ($action) {
         Action::Index => match (Url::parse('http://127.0.0.1:8080')) {
             Ok($origin) => match (links($router, $origin)) {
-                Ok($text) => plainText($text),
-                Err($error) => Response::create(Status::create(500)?),
+                Ok($text) => Response::text($text),
+                Err($error) => Response::empty(500),
             },
-            Err($error) => Response::create(Status::create(500)?),
+            Err($error) => Response::empty(500),
         },
-        Action::Health => Response::create(Status::create(204)?),
+        Action::Health => Response::empty(),
         Action::Reorder => reorder(),
         Action::BalanceQuery => match ($request->query()) {
             Ok($fields) => balanceFields($fields),
-            Err($error) => Response::create(Status::create(400)?),
+            Err($error) => Response::empty(400),
         },
         Action::BalanceBody => balanceBody($request),
     };

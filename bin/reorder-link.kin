@@ -1,4 +1,3 @@
-use Kin\Binary\Bytes;
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Http\Header;
@@ -8,7 +7,6 @@ use Kin\Http\Query;
 use Kin\Http\QueryField;
 use Kin\Http\Request;
 use Kin\Http\Response;
-use Kin\Http\Status;
 use Kin\Http\Url;
 use Kin\Http\UrlFailure;
 use Kin\IO\Stderr;
@@ -25,11 +23,10 @@ function reorderLink(String $warehouse, Query $items): Result<Url, UrlFailure>
 }
 
 #[Pure]
-function preview(Url $link, Bytes $body): Result<String, HttpFailure>
+function preview(Url $link, String $body): Result<String, HttpFailure>
 {
     $request = Request::create(Method::Get, $link, headers: [new Header('Accept', 'text/plain')])?;
-    $status = Status::create(200)?;
-    $response = Response::create($status, headers: [new Header('Content-Type', 'text/plain; charset=utf-8')], body: $body)?;
+    $response = Response::text($body)?;
     $accept = $request->singleHeader('accept')?;
     $type = $response->singleHeader('content-type')?;
     $text = $request->method->value . ' ' . $request->url->toString() . "\n";
@@ -82,11 +79,8 @@ if (!$showPreview) {
 }
 
 $body = 'Reorder: ' . $skus->join(', ') . "\n";
-?String $headers = match (Bytes::fromUtf8($body)) {
-    Ok($bytes) => match (preview($link, $bytes)) {
-        Ok($text) => $text,
-        Err($error) => null,
-    },
+?String $headers = match (preview($link, $body)) {
+    Ok($text) => $text,
     Err($error) => null,
 };
 if ($headers == null) {
