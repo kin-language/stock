@@ -1,0 +1,25 @@
+use Kin\Cli\ExitStatus;
+use Kin\Crypto\Password;
+use Kin\Crypto\PasswordCheck;
+use Kin\Crypto\PasswordHash;
+use Kin\IO\File;
+use Kin\IO\Stdin;
+
+#[Effects(Effect::StdinPassword, Effect::PasswordVerify, Effect::FileRead, Effect::Stdout)]
+$message = match (File::readText('counter', maxBytes: 128)) {
+    Ok($text) => match (PasswordHash::fromStorage($text)) {
+        Ok($stored) => match (Stdin::readPassword()) {
+            Ok($password) => match (Password::verify($password, $stored)) {
+                Ok(PasswordCheck::Verified) => "Counter verified\n",
+                Ok(PasswordCheck::VerifiedNeedsRehash) => "Counter verified; rehash recommended\n",
+                Ok(PasswordCheck::Rejected) => '',
+                Err($error) => '',
+            },
+            Err($error) => '',
+        },
+        Err($error) => '',
+    },
+    Err($error) => '',
+};
+if ($message == '') { return ExitStatus::Failure; }
+echo $message;

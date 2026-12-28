@@ -142,6 +142,27 @@ Run `./build/bins --allow-stdin -- --help` to see usage without reading stdin. K
 
 `kin permissions bin/bins.kin` lists `Args`, `Stdin`, `Stderr` and `Stdout`. The demo needs only stdout. All report commands use the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
 
+## Verify a stock counter's demo password
+
+[counter-enroll](bin/counter-enroll.kin) creates a new Argon2id record for the person counting stock. [counter-verify](bin/counter-verify.kin) can check the password but cannot replace the record. These standalone examples don't restrict access to any Stock command.
+
+Use only synthetic data for this example. `printf` sends the exact bytes without adding a newline:
+
+```sh
+kin build bin/counter-enroll.kin
+kin build bin/counter-verify.kin
+(
+    demo=$(mktemp -d) || exit 1
+    trap 'rm -rf "$demo"' EXIT
+    printf '%s' 'demo-counter' | ./build/counter-enroll --allow-stdin-password \
+        --allow-password-hash --allow-create=counter="$demo/counter" || exit 1
+    printf '%s' 'demo-counter' | ./build/counter-verify --allow-stdin-password \
+        --allow-password-verify --allow-read=counter="$demo/counter"
+)
+```
+
+Enrollment is silent and never overwrites an existing file. A match prints `Counter verified`, with a rehash recommendation for the older supported profile. A mismatch, invalid record or password outside 1 to 1,024 bytes returns status 1 without output. Missing or incorrect grants return status 2.
+
 ## Check supplier credential readiness
 
 [supplier-ready](bin/supplier-ready.kin) checks only whether `STOCK_SUPPLIER_TOKEN` contains 1 to 4,096 bytes. It never contacts a supplier or authenticates the credential. No report command requires it. Try it with a synthetic value in an isolated environment:
