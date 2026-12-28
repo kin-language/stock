@@ -1,5 +1,78 @@
 namespace App\Stock;
 
+#[Pure]
+function demoReport(String $assignments): String
+{
+    // Chai's malformed price leaves it out of the catalog.
+    readonly $caseSize = 3;
+    readonly $prices = [
+        price('Tea', 2.35d),
+        price('Chai', '6,90'),
+        price('Coffee', 'CHF 6.90'),
+        price('Cocoa', 3.25d),
+        price('Mint', 0.10d),
+        price('Ginger', '1.25 CHF')
+    ];
+
+    readonly $importer = new SkuRouter(
+        standard: PriceImporter::forPolicy(policy: new CaseReserve(cases: 1), caseSize: $caseSize),
+        sku: 'Coffee',
+        override: PriceImporter::forPolicy(policy: new UnitReserve(units: 5), caseSize: $caseSize)
+    );
+
+    readonly List<SkuRow<Movement<Int>>> $journal = [
+        receipt('Tea', 12),
+        receipt('Chai', 2),
+        sale('Coffee', units: 0),
+        receipt('Coffee', 9),
+        sale('Tea', units: 9),
+        receipt('Cocoa', 4),
+        sale('Coffee', units: 4),
+        sale('Tea', units: 4),
+        new SkuRow('Cocoa', Movement::SellOut),
+        receipt('Tea', 6),
+        sale('Tea', units: 2),
+        receipt('Mint', 4),
+        sale('Mint'),
+        receipt('Ginger', 11),
+        sale('Ginger', units: 7)
+    ];
+
+    return match ($prices->keyBy(fn ($row) => $row->sku)) {
+        Ok($catalog) => replay($catalog, $importer, $journal, $caseSize, $assignments),
+        Err(IndexFailure::DuplicateKey($first, $duplicate)) => "Duplicate price SKU at indexes {$first} and {$duplicate}\n",
+    };
+}
+
+function replay(
+    Map<String, SkuRow<String | Decimal>> $catalog,
+    SkuRouter<String | Decimal> $importer,
+    List<SkuRow<Movement<Int>>> $journal,
+    Int $caseSize,
+    String $assignments
+): String {
+    $book = new Ledger(items: [], rejections: []);
+    foreach ($catalog as $sku => $row) {
+        $book = $importer->apply($book, $row);
+    }
+    foreach ($journal as $entry) {
+        $book = $book->post($entry);
+    }
+
+    return match (Json::decode<Map<String, ?Bin>>($assignments)) {
+        Ok($bins) => stockReport($book, $caseSize, $bins),
+        Err(JsonFailure::Syntax($offset)) => "Invalid bin JSON at byte {$offset}\n",
+        Err(JsonFailure::DuplicateKey($path)) => "Duplicate bin key at {$path}\n",
+        Err(JsonFailure::UnknownField($path)) => "Unknown bin field at {$path}\n",
+        Err(JsonFailure::MissingField($path)) => "Missing bin field at {$path}\n",
+        Err(JsonFailure::WrongType($path)) => match ($path->isEmpty()) {
+            true => "Expected a JSON object keyed by SKU\n",
+            false => "Wrong bin type at {$path}\n",
+        },
+        Err($error) => "Could not decode bin assignments\n",
+    };
+}
+
 function price(String $sku, String | Decimal $value): SkuRow<String | Decimal>
 {
     return new SkuRow($sku, $value);

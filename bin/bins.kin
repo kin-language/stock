@@ -1,0 +1,10 @@
+use Kin\IO\Stdin;
+use function App\Stock\demoReport;
+
+#[Effects(Effect::Stdin, Effect::Stdout)]
+echo match (Stdin::readText(maxBytes: 65536)) {
+    Ok($text) => demoReport($text),
+    Err(IoFailure::TooLarge) => "Bin input exceeds 65536 bytes\n",
+    Err(IoFailure::InvalidUtf8) => "Bin input must be UTF-8\n",
+    Err($error) => "Cannot read bin assignments\n",
+};

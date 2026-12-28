@@ -1,6 +1,24 @@
 # Stock ledger
 
-Start with [bin/stock.kin](bin/stock.kin). It imports prices, replays receipts and sales, then prints the [stock report](expected.txt).
+The [demo](bin/stock.kin) imports prices, replays receipts and sales, then prints the [stock report](expected.txt). Native regex builds need `g++`, `binutils` and `libre2-dev` on Debian. With `kin` and `blood` on your path, run from the project root:
+
+```sh
+kin build bin/stock.kin
+./build/stock
+```
+
+To supply your own bin assignments for the same journal, pipe a UTF-8 JSON object to [bin/bins.kin](bin/bins.kin):
+
+```sh
+kin build bin/bins.kin
+printf '%s\n' '{"Tea":{"label":"Basel / A-3"},"Coffee":null}' | ./build/bins --allow-stdin
+```
+
+Tea moves to `A-3`, Coffee becomes `Unassigned` and the other products use `Main`. The reader accepts up to 65,536 bytes including the newline. Without `--allow-stdin`, the binary exits with status 2 before reading or printing a report.
+
+`kin permissions bin/bins.kin` lists stdin and stdout. The demo needs only stdout. Both scripts pass the JSON text to the same [pure report function](src/Stock/helpers.kin). Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
+
+## How the ledger works
 
 `keyBy` checks that each SKU appears only once in the price list before the ledger imports any rows. Appending a second Coffee price stops the report with `Duplicate price SKU at indexes 2 and 6`. The indexes are zero-based and include malformed rows such as Chai. Receipts and sales can repeat a SKU and run in journal order.
 
@@ -25,12 +43,3 @@ The [report helpers](src/Stock/helpers.kin) use `splitCases` for both balances a
 The report uses `Regex->split` with `maxParts: 2` to remove the warehouse and any spaces around the first slash. `Zürich / B-12` becomes `B-12`, `Zürich/B-12/West` keeps `B-12/West`, and `Zürich/` leaves the bin empty. If the slash is missing or the regex fails, the report keeps the original label. The header and each row use `join` with a tab separator.
 
 The bin index uses `groupBy` on the full label so different warehouses can each have a `B-12`. Bins appear in first-seen order. Tea and Ginger share the first line, `Bin Main: Tea, Ginger`, even though they are the first and last products in the catalog.
-
-Native regex builds need `g++`, `binutils` and `libre2-dev` on Debian. With `kin` and `blood` on your path, run from the project root:
-
-```sh
-kin build bin/stock.kin
-./build/stock
-```
-
-Kin reads the local PSR-4 mapping in [composer.json](composer.json) directly. No Composer install is needed.
