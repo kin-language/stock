@@ -7,6 +7,21 @@ kin build bin/stock.kin
 ./build/stock
 ```
 
+## Build a reorder link
+
+[reorder-link](bin/reorder-link.kin) prints a URL for the report's low-stock products. It uses a reserved example host and makes no network request or purchase.
+
+```sh
+kin build bin/reorder-link.kin
+./build/reorder-link -- 'Zürich / West'
+```
+
+```text
+https://supply.example/reorder/Z%C3%BCrich%20%2F%20West?sku=Cocoa&sku=Coffee&sku=Mint
+```
+
+Pass the warehouse name as plain text. `Url::appendSegment` keeps the slash inside one path segment. `Query::fromFields` preserves one `sku` field per product in the report's reorder priority, including the tie between Coffee and Mint.
+
 ## Pick a product for a blind count
 
 [spot-check](bin/spot-check.kin) prints one ticket with a UUID, a six-digit hexadecimal tag and a SKU. It leaves the expected balance off the ticket so the person counting can record what they find first.

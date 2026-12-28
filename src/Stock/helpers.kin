@@ -125,6 +125,18 @@ function sale(String $sku, Int $units = 1): SkuRow<Movement<Int>>
     return new SkuRow($sku, Movement::Sale($units));
 }
 
+#[Pure]
+function stockLists(Ledger $book): (List<String>, List<String>)
+{
+    MutableList<SkuRow<Stock>> $inventory = [];
+    foreach ($book->items as $name => $item) {
+        $inventory[] = new SkuRow($name, $item);
+    }
+    ($low, $available) = $inventory->partition(fn ($entry) => $entry->value->status() == StockStatus::Low);
+    $priority = $low->sortBy(fn ($entry) => $entry->value->balance() - $entry->value->reorderAt);
+    return ($priority->map(fn ($entry) => $entry->sku), $available->map(fn ($entry) => $entry->sku));
+}
+
 function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins, String $defaultBin): String
 {
     $report = '';
@@ -145,7 +157,6 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins, Strin
 
     $sales = 0.00d;
     $onHand = 0.00d;
-    MutableList<SkuRow<Stock>> $inventory = [];
     MutableList<SkuRow<String>> $locations = [];
     $columns = ['SKU', 'In', 'Sold', 'Balance', 'Cases', 'Loose', 'Price', 'Value', 'Status', 'Bin'];
     $report = $report . $columns->join(separator: "\t") . "\n";
@@ -155,7 +166,6 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins, Strin
         $onHand = $onHand + $value;
         $sales = $sales + $item->price * $item->sold;
         ($cases, $loose) = splitCases($balance, $caseSize);
-        $inventory[] = new SkuRow($name, $item);
         ?Bin $bin = $bins[$name] ?? new Bin($defaultBin);
         $label = $bin?->label ?? 'Unassigned';
         $locations[] = new SkuRow($name, $label);
@@ -172,11 +182,10 @@ function stockReport(Ledger $book, Int $caseSize, Map<String, ?Bin> $bins, Strin
         ];
         $report = $report . $row->join(separator: "\t") . "\n";
     }
-    ($low, $available) = $inventory->partition(fn ($entry) => $entry->value->status() == StockStatus::Low);
-    $priority = $low->sortBy(fn ($entry) => $entry->value->balance() - $entry->value->reorderAt);
+    ($priority, $available) = stockLists($book);
     $report = $report . "Sales: {$sales}\tStock value: {$onHand}\n";
-    $report = $report . 'Reorder: ' . $priority->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
-    $report = $report . 'Above reserve: ' . $available->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
+    $report = $report . 'Reorder: ' . $priority->join(', ') . "\n";
+    $report = $report . 'Above reserve: ' . $available->join(', ') . "\n";
     foreach ($locations->groupBy(fn ($entry) => $entry->value) as $location => $group) {
         $report = $report . "Bin {$location}: " . $group->map(fn ($entry) => $entry->sku)->join(', ') . "\n";
     }

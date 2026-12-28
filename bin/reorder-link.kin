@@ -1,0 +1,57 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Http\Query;
+use Kin\Http\QueryField;
+use Kin\Http\Url;
+use Kin\Http\UrlFailure;
+use Kin\IO\Stderr;
+use App\Stock\Ledger;
+use function App\Stock\demoLedger;
+use function App\Stock\stockLists;
+
+#[Pure]
+function reorderLink(String $warehouse, Query $items): Result<Url, UrlFailure>
+{
+    $base = Url::parse('https://supply.example/reorder')?;
+    $destination = $base->appendSegment($warehouse)?;
+    return $destination->withQuery($items);
+}
+
+#[Effects(Effect::Args, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$warehouse = $args[0] ?? '';
+if ($args->count() != 1 || $warehouse->isEmpty()) {
+    Stderr::write("Usage: reorder-link -- WAREHOUSE\n");
+    return ExitStatus::Usage;
+}
+
+?Ledger $ledger = match (demoLedger(caseSize: 3)) {
+    Ok($book) => $book,
+    Err($error) => null,
+};
+if ($ledger == null) {
+    Stderr::write("Could not load stock ledger\n");
+    return ExitStatus::Failure;
+}
+($skus, $available) = stockLists($ledger);
+if ($skus->isEmpty()) {
+    Stderr::write("No reorder list available\n");
+    return ExitStatus::Failure;
+}
+?Query $items = match (Query::fromFields($skus->map(fn ($sku) => new QueryField('sku', $sku)))) {
+    Ok($query) => $query,
+    Err($error) => null,
+};
+if ($items == null) {
+    Stderr::write("Invalid reorder list\n");
+    return ExitStatus::Failure;
+}
+?Url $link = match (reorderLink($warehouse, $items)) {
+    Ok($url) => $url,
+    Err($error) => null,
+};
+if ($link == null) {
+    Stderr::write("Invalid warehouse for reorder link\n");
+    return ExitStatus::Usage;
+}
+echo $link->toString() . "\n";
