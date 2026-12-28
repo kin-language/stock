@@ -7,6 +7,17 @@ kin build bin/stock.kin
 ./build/stock
 ```
 
+## Pick a product for a blind count
+
+[spot-check](bin/spot-check.kin) prints one ticket with a UUID, a six-digit hexadecimal tag and a SKU. It leaves the expected balance off the ticket so the person counting can record what they find first.
+
+```sh
+kin build bin/spot-check.kin
+./build/spot-check --allow-random
+```
+
+`Random::int` selects an index from the ledger after replay. Sold-out Cocoa is eligible, but rejected Chai is absent. `Uuid::v4` identifies the ticket. `Random::bytes` supplies three immutable bytes for the short tag, which can repeat. Only this command needs `--allow-random`. It doesn't change the ledger.
+
 ## Read bin assignments from a file
 
 [bins-file](bin/bins-file.kin) requests one input named `bins`. Choose its path at launch. The [sample file](examples/bins.json) reproduces the demo report:

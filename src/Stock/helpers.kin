@@ -24,10 +24,9 @@ function binReport(Result<String, IoFailure> $input, String $defaultBin = 'Main'
 }
 
 #[Pure]
-function demoReport(String $assignments, String $defaultBin = 'Main'): (Bool, String)
+function demoLedger(Int $caseSize): Result<Ledger, IndexFailure>
 {
     // Chai's malformed price leaves it out of the catalog.
-    readonly $caseSize = 3;
     readonly $prices = [
         price('Tea', 2.35d),
         price('Chai', '6,90'),
@@ -61,20 +60,7 @@ function demoReport(String $assignments, String $defaultBin = 'Main'): (Bool, St
         sale('Ginger', units: 7)
     ];
 
-    return match ($prices->keyBy(fn ($row) => $row->sku)) {
-        Ok($catalog) => replay($catalog, $importer, $journal, $caseSize, $assignments, $defaultBin),
-        Err(IndexFailure::DuplicateKey($first, $duplicate)) => (false, "Duplicate price SKU at indexes {$first} and {$duplicate}\n"),
-    };
-}
-
-function replay(
-    Map<String, SkuRow<String | Decimal>> $catalog,
-    SkuRouter<String | Decimal> $importer,
-    List<SkuRow<Movement<Int>>> $journal,
-    Int $caseSize,
-    String $assignments,
-    String $defaultBin
-): (Bool, String) {
+    $catalog = $prices->keyBy(fn ($row) => $row->sku)?;
     $book = new Ledger(items: [], rejections: []);
     foreach ($catalog as $sku => $row) {
         $book = $importer->apply($book, $row);
@@ -82,7 +68,21 @@ function replay(
     foreach ($journal as $entry) {
         $book = $book->post($entry);
     }
+    return Ok($book);
+}
 
+#[Pure]
+function demoReport(String $assignments, String $defaultBin = 'Main'): (Bool, String)
+{
+    readonly $caseSize = 3;
+    return match (demoLedger($caseSize)) {
+        Ok($book) => reportWithBins($book, $caseSize, $assignments, $defaultBin),
+        Err(IndexFailure::DuplicateKey($first, $duplicate)) => (false, "Duplicate price SKU at indexes {$first} and {$duplicate}\n"),
+    };
+}
+
+function reportWithBins(Ledger $book, Int $caseSize, String $assignments, String $defaultBin): (Bool, String)
+{
     return match (Json::decode<Map<String, ?Bin>>($assignments)) {
         Ok($bins) => (true, stockReport($book, $caseSize, $bins, $defaultBin)),
         Err(JsonFailure::Syntax($offset)) => (false, "Invalid bin JSON at byte {$offset}\n"),

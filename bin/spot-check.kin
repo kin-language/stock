@@ -1,0 +1,30 @@
+use Kin\Random\Random;
+use Kin\Binary\Bytes;
+use Kin\Id\Uuid;
+use Kin\Cli\ExitStatus;
+use Kin\IO\Stderr;
+use function App\Stock\demoLedger;
+
+#[Effects(Effect::Random, Effect::Stdout, Effect::Stderr)]
+List<String> $skus = match (demoLedger(caseSize: 3)) {
+    Ok($book) => $book->items->keys(),
+    Err($error) => [],
+};
+if ($skus->isEmpty()) {
+    Stderr::write("No stock available for a spot check\n");
+    return ExitStatus::Failure;
+}
+
+?Int $index = match (Random::int(min: 0, max: $skus->count() - 1)) { Ok($n) => $n, Err($error) => null };
+?Uuid $id = match (Uuid::v4()) { Ok($value) => $value, Err($error) => null };
+?Bytes $tag = match (Random::bytes(length: 3)) { Ok($value) => $value, Err($error) => null };
+if ($index == null || $id == null || $tag == null) {
+    Stderr::write("Could not generate a spot check\n");
+    return ExitStatus::Failure;
+}
+
+// Keep the expected balance off the ticket for a blind count.
+$sku = $skus[$index] ?? '';
+echo 'Spot check: ' . $id->toString() . "\n";
+echo 'Tag: ' . $tag->toHex() . "\n";
+echo "SKU: {$sku}\n";
