@@ -16,17 +16,19 @@ printf '%s\n' '{"Tea":{"label":"Basel / A-3"},"Coffee":null}' | ./build/bins --a
 
 Tea moves to `A-3`, Coffee becomes `Unassigned` and the other products use `Main`. The reader accepts up to 65,536 bytes including the newline.
 
-To change the bin for omitted products, put `default-bin` and one nonempty label after `--`. Keep the stdin grant before the separator:
+To change the bin for omitted products, pass `--default-bin=LABEL` after `--`. Keep the stdin grant before the separator:
 
 ```sh
-printf '%s\n' '{"Tea":{"label":"Basel / A-3"},"Coffee":null}' | ./build/bins --allow-stdin -- default-bin 'Zürich / C-7'
+printf '%s\n' '{"Tea":{"label":"Basel / A-3"},"Coffee":null}' | ./build/bins --allow-stdin -- --default-bin='Zürich / C-7'
 ```
 
 Cocoa, Mint and Ginger now show `C-7` and share the index entry `Bin Zürich / C-7: Cocoa, Mint, Ginger`. Tea and Coffee keep their explicit assignments.
 
+Run `./build/bins --allow-stdin -- --help` to see usage without reading stdin. Kin checks the grant before the script runs, even for help. `Options::parse` takes the label after the first `=`. Empty labels and repeated options are invalid. The original `default-bin LABEL` form still works.
+
 | Exit status | What `bins` writes |
 | --- | --- |
-| 0 | The report on stdout, including any rejected journal entries. |
+| 0 | The report (including rejected journal entries) or help text on stdout. |
 | 1 | A diagnostic on stderr and nothing on stdout if reading or decoding the assignments fails. |
 | 2 | A diagnostic on stderr before reading input if the grant is missing or the arguments are invalid. |
 

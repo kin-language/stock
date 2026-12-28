@@ -2,23 +2,41 @@ use Kin\IO\Stdin;
 use Kin\IO\Stderr;
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Cli\OptionKind;
+use Kin\Cli\Options;
 use function App\Stock\demoReport;
 
 #[Pure]
-function defaultBin(List<String> $args): ?String
+function binOptions(List<String> $args): ?Options
 {
-    if ($args->count() == 0) { return 'Main'; }
-    if ($args->count() != 2 || ($args[0] ?? '') != 'default-bin') { return null; }
-    $label = $args[1] ?? '';
-    if ($label->isEmpty()) { return null; }
-    return $label;
+    // Keep the original two-word form, even for labels starting with a dash.
+    $words = $args;
+    if ($args->count() == 2 && ($args[0] ?? '') == 'default-bin') {
+        $words = ['--default-bin=' . ($args[1] ?? '')];
+    }
+    $spec = ['default-bin' => OptionKind::Value, 'help' => OptionKind::Flag];
+    return match (Options::parse($words, $spec)) {
+        Ok($options) => $options,
+        Err($error) => null,
+    };
 }
 
 #[Effects(Effect::Args, Effect::Stdin, Effect::Stdout, Effect::Stderr)]
-$defaultBin = defaultBin(Args::all());
-if ($defaultBin == null) {
-    Stderr::write("Usage: bins --allow-stdin [-- default-bin LABEL]\n");
+$usage = "Usage: bins --allow-stdin [-- [--default-bin=LABEL] [--help]]\n";
+$options = binOptions(Args::all());
+if ($options == null) {
+    Stderr::write($usage);
     return ExitStatus::Usage;
+}
+$defaultBin = $options->values['default-bin'] ?? 'Main';
+if (!$options->positionals->isEmpty() || $defaultBin->isEmpty()) {
+    Stderr::write($usage);
+    return ExitStatus::Usage;
+}
+if ($options->flags->contains('help')) {
+    echo $usage;
+    echo "Read bin assignments from stdin. Omitted products use LABEL (default: Main).\n";
+    return ExitStatus::Success;
 }
 
 ($ok, $message) = match (Stdin::readText(maxBytes: 65536)) {
