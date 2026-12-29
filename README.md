@@ -254,9 +254,11 @@ Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths s
 
 Run from the Stock project root on Linux. `kin migrate plan warehouse` shows the [warehouse migrations](database/migrations/warehouse) without opening a database. The first creates `bins` and an index on warehouse and SKU. The second creates the `bin_moves` audit table.
 
+The [third migration](database/migrations/warehouse/0003_unique_bin_assignment.kin) adds a unique index on `(sku, warehouse)` without changing the earlier files. Coffee can have an assignment in both Zürich and Basel, but a second Zürich assignment fails even if the label differs or is `NULL`. If duplicates already exist, Kin reports `Constraint` and leaves the rows and migration history unchanged.
+
 Each SQLite demo uses [warehouse.py](examples/warehouse.py) to create a **new, empty WAL database** in a private temporary directory. It runs `kin migrate apply warehouse --allow-sqlite-migrate=warehouse=PATH` before loading the [sample rows](examples/bins.sql). Only the migration command gets that grant. The helper refuses a nonempty directory, so use a fresh fixture rather than an existing database.
 
-The example below checks both migrations with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
+The example below checks all three migrations with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
 
 ```sh
 kin permissions bin/bins-sqlite.kin
@@ -270,6 +272,7 @@ kin migrate plan warehouse
     kin migrate status warehouse --allow-sqlite-live-read=warehouse="$dir/bins.db"
     # applied 1 create_bins
     # applied 2 create_bin_moves
+    # applied 3 unique_bin_assignment
     chmod 400 "$dir/bins.db"
     ./build/bins-sqlite --allow-sqlite-read=bins="$dir/bins.db"
 )

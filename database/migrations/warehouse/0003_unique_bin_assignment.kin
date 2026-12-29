@@ -1,0 +1,3 @@
+use Kin\Database\Schema;
+
+return [Schema::unique('bins', 'bins_sku_warehouse', ['sku', 'warehouse'])];
