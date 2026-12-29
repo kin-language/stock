@@ -1,0 +1,3 @@
+use Kin\Database\Schema;
+
+return [Schema::add('bin_moves', Schema::text('reason', default: 'unspecified'))];

@@ -256,9 +256,11 @@ Run from the Stock project root on Linux. `kin migrate plan warehouse` shows the
 
 The [third migration](database/migrations/warehouse/0003_unique_bin_assignment.kin) adds a unique index on `(sku, warehouse)` without changing the earlier files. Coffee can have an assignment in both Zürich and Basel, but a second Zürich assignment fails even if the label differs or is `NULL`. If duplicates already exist, Kin reports `Constraint` and leaves the rows and migration history unchanged.
 
+The [fourth migration](database/migrations/warehouse/0004_add_move_reason.kin) adds `reason` to `bin_moves`. Existing audit entries and new moves that omit the reason read as `unspecified`. An explicit reason is preserved, and `NULL` is rejected.
+
 Each SQLite demo uses [warehouse.py](examples/warehouse.py) to create a **new, empty WAL database** in a private temporary directory. It runs `kin migrate apply warehouse --allow-sqlite-migrate=warehouse=PATH` before loading the [sample rows](examples/bins.sql). Only the migration command gets that grant. The helper refuses a nonempty directory, so use a fresh fixture rather than an existing database.
 
-The example below checks all three migrations with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
+The example below checks migration status with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
 
 ```sh
 kin permissions bin/bins-sqlite.kin
@@ -273,6 +275,7 @@ kin migrate plan warehouse
     # applied 1 create_bins
     # applied 2 create_bin_moves
     # applied 3 unique_bin_assignment
+    # applied 4 add_move_reason
     chmod 400 "$dir/bins.db"
     ./build/bins-sqlite --allow-sqlite-read=bins="$dir/bins.db"
 )
@@ -435,15 +438,15 @@ curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin?sku=Coffee'
 
 Empty fields or identical labels return 422. A busy writer returns 503. After a 500 or lost connection, check the stored label and audit log before retrying because the move may have committed.
 
-Stop the writer with Ctrl+C to remove its TLS identity. In that same terminal, verify that the two requests produced only one audit entry:
+Stop the writer with Ctrl+C to remove its TLS identity. In that same terminal, verify that the two requests produced only one audit entry. The writer omits `reason`, so SQLite supplies the default:
 
 ```sh
 python3 - "$db" <<'PY'
 import sqlite3, sys
 
 db = sqlite3.connect(sys.argv[1])
-rows = db.execute('SELECT warehouse, sku, old_label, new_label FROM bin_moves ORDER BY id')
-assert rows.fetchall() == [('Zürich', 'Coffee', 'Zürich / B-12', 'Zürich / C-7')]
+rows = db.execute('SELECT warehouse, sku, old_label, new_label, reason FROM bin_moves ORDER BY id')
+assert rows.fetchall() == [('Zürich', 'Coffee', 'Zürich / B-12', 'Zürich / C-7', 'unspecified')]
 db.close()
 PY
 ```
