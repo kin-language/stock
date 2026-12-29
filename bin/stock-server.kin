@@ -58,12 +58,12 @@ function productSection(String $heading, List<SkuRow<Stock>> $rows, Bool $showTh
     return Html::view('components.products', heading: $heading, items: $items->freeze());
 }
 
-function page(String $title, Html $content, String $path, String $label): Result<HtmlDocument, HtmlFailure> {
+function page(String $title, Html $content, String $description, String $path, String $label): Result<HtmlDocument, HtmlFailure> {
     $body = match (LocalUrl::parse($path)) {
         Ok($link) => Html::view('layouts.app', title: $title, content: $content, link: $link, label: $label),
         Err($error) => Err(HtmlFailure::InvalidText),
     }?;
-    return Html::document(title: $title, lang: 'en', body: $body);
+    return Html::document(title: $title, lang: 'en', body: $body, description: $description);
 }
 
 function stockView(Ledger $ledger, String $term, Bool $lowOnly, Bool $showThresholds): Result<HtmlDocument, HtmlFailure> {
@@ -77,7 +77,9 @@ function stockView(Ledger $ledger, String $term, Bool $lowOnly, Bool $showThresh
             available: productSection('Above reserve', $others, $showThresholds)?),
     }?;
     $content = Html::view('stock.overview', term: $term, lowOnly: $lowOnly, results: $results)?;
-    return page('Stock overview', $content, path: '/review', label: 'Review low stock');
+    return page('Stock overview', $content,
+        description: 'Search by SKU to see units on hand and find products at or below their reorder threshold.',
+        path: '/review', label: 'Review low stock');
 }
 
 function summary(Query $fields, Bool $showThresholds): Result<Response, HttpFailure> {
@@ -199,7 +201,9 @@ function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List
     }?;
     $content = Html::render('<p>Reviewed {{ count }} of {{ total }}</p>{{ advance }}{{ reset }}',
         count: $review->reviewed, total: $rows->count(), advance: $advance, reset: $reset)?;
-    return page('Reorder review', $content, path: '/stock#sku-filter', label: 'Search stock');
+    return page('Reorder review', $content,
+        description: 'Review low-stock products one at a time, then copy the reorder list.',
+        path: '/stock#sku-filter', label: 'Search stock');
 }
 
 function review(Action $action, Session<ReorderReview> $session, Request $request): Result<SessionReply<ReorderReview>, HttpFailure> {
