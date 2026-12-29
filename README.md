@@ -107,7 +107,9 @@ After CSRF validation, missing, duplicate, extra or malformed SKU fields return 
 
 ### Review low stock one SKU at a time
 
-Open `https://127.0.0.1:8443/review` in a browser that trusts the development certificate. Mark Cocoa, Coffee and Mint reviewed, then choose **Reset review** to start again. The page shares progress with the JSON endpoint in the same session. A separate curl jar has its own progress.
+Open `https://127.0.0.1:8443/review` in a browser that trusts the development certificate. Each product’s table shows units received, sold and on hand alongside its reorder threshold. For Coffee, 9 units received minus 4 sold leaves 5 on hand, exactly at its reorder threshold.
+
+After you review all three products, you can copy the reorder list one SKU per line. Choose **Reset review** to start again. The page shares progress with the JSON endpoint in the same session. A separate curl jar has its own progress.
 
 The [review form](resources/views/stock/review.kin.html) and inline reset form each use `{{ csrf }}` with `csrf: $session->csrf()`. Kin inserts a hidden `_token` on GET and verifies and removes it before the handler reads the POST. Stock accepts only the current SKU or `reset=yes`. An outdated SKU returns 409 without advancing. A successful POST redirects with 303 to a fresh page, so reloading won’t repeat the write.
 

@@ -1,6 +1,14 @@
+<table>
+    <caption><strong>{{ sku }}</strong> (units)</caption>
+    <tbody>
+        <tr><th scope="row">Received</th><td>{{ received }}</td></tr>
+        <tr><th scope="row">Sold</th><td>{{ sold }}</td></tr>
+        <tr><th scope="row">On hand</th><td>{{ balance }}</td></tr>
+        <tr><th scope="row">Reorder at</th><td>{{ threshold }}</td></tr>
+    </tbody>
+</table>
 <form method="post">
     {{ csrf }}
     <input type="hidden" name="sku" value="{{ sku }}">
-    <p>Next: <strong>{{ sku }}</strong></p>
     <p><button type="submit">Mark {{ sku }} reviewed</button></p>
 </form>

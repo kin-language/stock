@@ -173,23 +173,25 @@ function respond(Request $request, Router<Action> $router, Action $action, Sessi
     };
 }
 
-function reviewAt(List<String> $skus, Int $reviewed): ReorderReview {
-    ?String $next = match ($skus[$reviewed]) { Some($sku) => $sku, None => null };
+function reviewAt(List<SkuRow<Stock>> $rows, Int $reviewed): ReorderReview {
+    ?String $next = match ($rows[$reviewed]) { Some($row) => $row->sku, None => null };
     return new ReorderReview($reviewed, $next);
 }
 
-function reviewPage(Session<ReorderReview> $session, ReorderReview $review, Int $total): Result<HtmlDocument, HtmlFailure> {
-    $sku = $review->nextSku;
-    $advance = match ($sku) {
-        String $name => Html::view('stock.review', sku: $name, csrf: $session->csrf()),
-        null => Html::render('<p>All low-stock products reviewed.</p>'),
+function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List<SkuRow<Stock>> $rows): Result<HtmlDocument, HtmlFailure> {
+    $advance = match ($rows[$review->reviewed]) {
+        Some($row) => Html::view('stock.review', sku: $row->sku, csrf: $session->csrf(),
+            received: $row->value->received, sold: $row->value->sold,
+            balance: $row->value->balance(), threshold: $row->value->reorderAt),
+        None => Html::render('<p>All low-stock products reviewed.</p><h2>Reorder list</h2><pre><code>{{ list }}</code></pre>',
+            list: $rows->map(fn ($row) => $row->sku)->join("\n")),
     }?;
     $reset = match ($review->reviewed > 0) {
         true => Html::render('<form method="post">{{ csrf }}<input type="hidden" name="reset" value="yes"><button type="submit">Reset review</button></form>', csrf: $session->csrf()),
         false => Html::render(''),
     }?;
     $content = Html::render('<p>Reviewed {{ count }} of {{ total }}</p>{{ advance }}{{ reset }}',
-        count: $review->reviewed, total: $total, advance: $advance, reset: $reset)?;
+        count: $review->reviewed, total: $rows->count(), advance: $advance, reset: $reset)?;
     $title = 'Reorder review';
     $body = Html::view('layouts.app', title: $title, content: $content)?;
     return Html::document(title: $title, lang: 'en', body: $body);
@@ -198,11 +200,11 @@ function reviewPage(Session<ReorderReview> $session, ReorderReview $review, Int 
 function review(Action $action, Session<ReorderReview> $session, Request $request): Result<SessionReply<ReorderReview>, HttpFailure> {
     $ledger = loadLedger();
     if ($ledger == null) { return keep(Response::empty(500)); }
-    ($skus, $available) = stockLists($ledger);
-    $start = reviewAt($skus, 0);
+    ($rows, $available) = stockRows($ledger);
+    $start = reviewAt($rows, 0);
     $review = $session->value() ?? $start;
     if ($action == Action::ReviewPage) {
-        return match (reviewPage($session, $review, $skus->count())) {
+        return match (reviewPage($session, $review, $rows)) {
             Ok($page) => keep(Response::html($page)),
             Err($error) => keep(Response::empty(500)),
         };
@@ -215,13 +217,13 @@ function review(Action $action, Session<ReorderReview> $session, Request $reques
         ?String $sku = match ($fields->all('sku')[0]) { Some($field) => $field->value, None => null };
         if ($sku == null) { return keep(Response::empty(400)); }
         if ($sku != $review->nextSku) { return keep(Response::text('Review changed. Reload the review page.', status: 409)); }
-        return Ok(SessionReply::Save($redirect, reviewAt($skus, $review->reviewed + 1)));
+        return Ok(SessionReply::Save($redirect, reviewAt($rows, $review->reviewed + 1)));
     }
     if ($action == Action::Restart) {
         return Ok(SessionReply::Rotate(Response::json($start)?, $start));
     }
     if ($action == Action::Advance && $review->nextSku != null) {
-        $next = reviewAt($skus, $review->reviewed + 1);
+        $next = reviewAt($rows, $review->reviewed + 1);
         return Ok(SessionReply::Save(Response::json($next)?, $next));
     }
     return keep(Response::json($review));
