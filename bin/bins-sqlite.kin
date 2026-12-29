@@ -1,0 +1,55 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+use App\Stock\Bin;
+use App\Stock\Ledger;
+use function App\Stock\demoLedger;
+use function App\Stock\stockReport;
+
+#[Row]
+#[Record]
+final class BinAssignment
+{
+    public String $sku;
+    public ?String $label;
+}
+
+#[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+($rows, $problem) = match (Sqlite::all<BinAssignment>(
+    'bins',
+    'SELECT sku, label FROM bins WHERE warehouse = ? ORDER BY sku',
+    ['Zürich'], maxRows: 1000,
+)) {
+    Ok($assignments) => ($assignments, ''),
+    Err(SqliteFailure::TooManyRows) => ([], "More than 1000 bin assignments\n"),
+    Err(SqliteFailure::Decode) => ([], "Invalid bin columns or values\n"),
+    Err($error) => ([], "Could not read bin snapshot\n"),
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+
+MutableMap<String, ?Bin> $bins = [];
+foreach ($rows as $row) {
+    if ($bins->has($row->sku)) {
+        Stderr::write("Duplicate bin SKU\n");
+        return ExitStatus::Failure;
+    }
+    $label = $row->label;
+    ?Bin $bin = null;
+    if ($label != null) { $bin = new Bin($label); }
+    $bins[$row->sku] = $bin;
+}
+
+readonly $caseSize = 3;
+?Ledger $ledger = match (demoLedger($caseSize)) {
+    Ok($book) => $book,
+    Err($error) => null,
+};
+if ($ledger == null) {
+    Stderr::write("Could not load stock ledger\n");
+    return ExitStatus::Failure;
+}
+echo stockReport($ledger, $caseSize, $bins->freeze(), 'Main');

@@ -246,6 +246,36 @@ kin build bin/bins-file.kin
 
 Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths start in the launch directory. Kin rejects missing or extra grants, directories and final symlinks with status 2. Invalid content returns status 1 with a diagnostic on stderr. No stdin grant is needed.
 
+## Read bin assignments from SQLite
+
+[bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. Only this command needs Blood’s `bsqlite` package. Run `blood pkg add bsqlite --dry-run` from the Kin compiler directory to populate the SDK cache, then return here. As with `http`, the dry run can report `authority approval required` after fetching the package.
+
+Use Python 3 to create a disposable database from the [SQL fixture](examples/bins.sql). This prints the same [report](expected.txt) as the default demo and removes the database on exit:
+
+```sh
+kin permissions bin/bins-sqlite.kin
+kin build bin/bins-sqlite.kin
+(
+    set -e
+    dir=$(mktemp -d)
+    trap 'rm -f "$dir/bins.db"; rmdir "$dir"' EXIT
+    python3 - "$dir/bins.db" <<'PY'
+import sqlite3, sys
+from pathlib import Path
+
+db = sqlite3.connect(sys.argv[1])
+db.executescript(Path('examples/bins.sql').read_text(encoding='utf-8'))
+db.close()
+PY
+    chmod 400 "$dir/bins.db"
+    ./build/bins-sqlite --allow-sqlite-read=bins="$dir/bins.db"
+)
+```
+
+The query binds `Zürich` as the warehouse, so Basel’s Coffee row stays out. A missing SKU defaults to `Main`, SQL `NULL` means `Unassigned`, and the text `0` stays `0`. Duplicate SKUs in the selected warehouse, invalid rows or more than 1,000 matches fail the whole report with status 1.
+
+Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither the snapshot nor its parent directory may be group- or world-writable. Kin rejects invalid grants, symlinks and snapshots with `-wal`, `-shm` or `-journal` siblings with status 2. The HTTPS server still uses the demo ledger and needs no SQLite grant.
+
 ## Time a stock report
 
 [bins-timed](bin/bins-timed.kin) appends the UTC completion timestamp and elapsed microseconds to the same report:
