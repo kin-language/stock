@@ -1,0 +1,59 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\Database\TransactionFailure;
+use Kin\IO\Stderr;
+
+enum SwapError { case UnexpectedAssignment; }
+
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$warehouse = $args[0] ?? '';
+$first = $args[1] ?? '';
+$firstLabel = $args[2] ?? '';
+$second = $args[3] ?? '';
+$secondLabel = $args[4] ?? '';
+if ($args->count() != 5 || $warehouse->isEmpty() || $first->isEmpty() || $second->isEmpty() ||
+    $first == $second || $firstLabel == $secondLabel) {
+    Stderr::write("Usage: swap-bins -- WAREHOUSE SKU LABEL OTHER_SKU OTHER_LABEL\n");
+    return ExitStatus::Usage;
+}
+
+$result = Sqlite::transaction<Int, SwapError>(
+    'warehouse',
+    fn ($tx) {
+        $a = $tx->execute(
+            'UPDATE bins SET label = ? WHERE warehouse = ? AND sku = ? AND label = ?',
+            [$secondLabel, $warehouse, $first, $firstLabel],
+        )?;
+        if ($a != 1) { return Err(TransactionFailure::Aborted(SwapError::UnexpectedAssignment)); }
+        $b = $tx->execute(
+            'UPDATE bins SET label = ? WHERE warehouse = ? AND sku = ? AND label = ?',
+            [$firstLabel, $warehouse, $second, $secondLabel],
+        )?;
+        if ($b != 1) { return Err(TransactionFailure::Aborted(SwapError::UnexpectedAssignment)); }
+        return Ok($a + $b);
+    },
+    maxChanges: 2,
+);
+
+($ok, $message) = match ($result) {
+    Ok($count) => (true, "Swapped {$count} bin assignments\n"),
+    Err(TransactionFailure::Aborted($reason)) => (false, "Expected one matching assignment per SKU\n"),
+    Err(TransactionFailure::Database($error)) => match ($error) {
+        SqliteWriteFailure::CommitUnknown => (false, "Swap outcome unknown: check both assignments before retrying\n"),
+        SqliteWriteFailure::Busy => (false, "Bin database is busy\n"),
+        SqliteWriteFailure::Constraint => (false, "Swap violates a database constraint\n"),
+        SqliteWriteFailure::TooManyChanges => (false, "Swap exceeded two changes\n"),
+        SqliteWriteFailure::TooLarge => (false, "Swap inputs too large\n"),
+        SqliteWriteFailure::Query => (false, "Could not update bin assignments\n"),
+        SqliteWriteFailure::Io => (false, "Bin storage unavailable\n"),
+    },
+    Err(TransactionFailure::TooManyStatements) => (false, "Too many swap statements\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
