@@ -267,7 +267,7 @@ return match (Router::create([
     Err($failure) => ExitStatus::Failure,
     Ok($table) => match (Server::serveHttps(handle(...), router: $table, state: $inventory,
         listen: '127.0.0.1:8443', identity: 'stock', session: 'stock-review',
-        maxConnections: 4, maxRequestsPerConnection: 50, idleTimeoutMs: 1500,
+        maxConnections: 4, maxHandlers: 1, maxRequestsPerConnection: 50, idleTimeoutMs: 1500,
         maxBodyBytes: 1024, handshakeTimeoutMs: 3000, readTimeoutMs: 3000, writeTimeoutMs: 3000,
         readCookies: ['stock_show_reorder_at'], writeCookies: ['stock_show_reorder_at'])) {
         Ok($served) => ExitStatus::Success,
