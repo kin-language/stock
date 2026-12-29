@@ -60,7 +60,9 @@ Before listening, the server replays the ledger once, sorts the low-stock rows a
 
 Each HTTPS connection can serve up to 50 requests, including the first. The server closes an idle connection after 1.5 seconds. To try two lookups on one connection, run `stock -v "$base/balance?sku=Tea" "$base/balance?sku=Coffee"` and look for curl’s reuse message.
 
-With `maxConnections: 4`, the server can answer a balance lookup while three other clients are still connecting or sending requests. Kin requires `maxHandlers: 1` on session listeners so each review update finishes before the next handler starts. For example, if two tabs in the same session submit Coffee after reviewing Cocoa, the first complete submission advances to Mint. The later one gets 409 without advancing again.
+With `maxConnections: 4` and `maxHandlers: 2`, two browsers can review stock in parallel. Kin handles requests for the same active session one at a time, in the order it finishes reading them. If two tabs submit Coffee after reviewing Cocoa, the first submission advances to Mint. The second gets 409 without advancing again.
+
+One more request for a busy session can wait up to one second without occupying the other handler. A third simultaneous request for that session or a wait that times out gets 503.
 
 `Server::serveHttps` takes the read-only `Inventory` as `state:`. `dispatchSessionWith<ReorderReview, Inventory>` shares the same balances and ordered rows across requests while each browser keeps its own review progress. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
 
