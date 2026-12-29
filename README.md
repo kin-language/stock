@@ -54,9 +54,11 @@ Choose **Review low stock** to review the full reorder list. From there, **Searc
 
 The shared navigation marks the current page in bold and with `aria-current="page"`. Choose the current link to jump to the SKU field or review progress without reloading the page or clearing your filters.
 
-The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generate links from the same routes that handle requests. The absolute link uses the fixed loopback origin. `/reorder` replays the demo ledger and uses the report’s low-stock ordering.
+The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generate links from the same routes that handle requests. The absolute link uses the fixed loopback origin. `/reorder` uses the report’s low-stock ordering.
 
-The server validates its route table once before binding. An invalid table exits with status 1. `dispatchSession<ReorderReview>` routes every request, including review progress. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
+Before listening, the server replays the ledger once, sorts the low-stock rows and validates its routes. A duplicate price SKU or invalid route table stops startup with status 1.
+
+`Server::serveHttps` takes the read-only `Inventory` as `state:`. `dispatchSessionWith<ReorderReview, Inventory>` shares the same balances and ordered rows across requests while each browser keeps its own review progress. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
 
 Other local processes can reach this development server, so use synthetic data only. When finished, stop it with Ctrl+C in the first terminal and run `rm -f "$tls/stock.key" "$tls/stock.pem" && rmdir "$tls"` there.
 

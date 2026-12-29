@@ -21,7 +21,6 @@ use App\Stock\Ledger;
 use App\Stock\SkuRow;
 use App\Stock\Stock;
 use function App\Stock\demoLedger;
-use function App\Stock\stockLists;
 use function App\Stock\stockRows;
 
 enum Action {
@@ -39,11 +38,10 @@ enum Action {
     public ?String $nextSku;
 }
 
-function loadLedger(): ?Ledger {
-    return match (demoLedger(caseSize: 3)) {
-        Ok($book) => $book,
-        Err($error) => null,
-    };
+#[Record] final class Inventory {
+    public Map<String, Stock> $items;
+    public List<SkuRow<Stock>> $priority;
+    public List<SkuRow<Stock>> $available;
 }
 
 function productSection(String $heading, List<SkuRow<Stock>> $rows, Bool $showThresholds): Result<Html, HtmlFailure> {
@@ -74,10 +72,9 @@ function page(String $title, Html $content, String $description, Bool $reviewing
     return Html::document(title: $title, lang: 'en', body: $body, description: $description);
 }
 
-function stockView(Ledger $ledger, String $term, Bool $lowOnly, Bool $showThresholds): Result<HtmlDocument, HtmlFailure> {
-    ($low, $available) = stockRows($ledger);
-    $priority = $low->filter(fn ($row) => $row->sku->contains($term));
-    $others = $available->filter(fn ($row) => !$lowOnly && $row->sku->contains($term));
+function stockView(Inventory $inventory, String $term, Bool $lowOnly, Bool $showThresholds): Result<HtmlDocument, HtmlFailure> {
+    $priority = $inventory->priority->filter(fn ($row) => $row->sku->contains($term));
+    $others = $inventory->available->filter(fn ($row) => !$lowOnly && $row->sku->contains($term));
     $results = match ($priority->isEmpty() && $others->isEmpty()) {
         true => Html::render('<p>No products match these filters.</p>'),
         false => Html::render('{{ low }}{{ available }}',
@@ -90,7 +87,7 @@ function stockView(Ledger $ledger, String $term, Bool $lowOnly, Bool $showThresh
         reviewing: false);
 }
 
-function summary(Query $fields, Bool $showThresholds): Result<Response, HttpFailure> {
+function summary(Inventory $inventory, Query $fields, Bool $showThresholds): Result<Response, HttpFailure> {
     ?String $term = null;
     $lowOnly = false;
     foreach ($fields->fields() as $field) {
@@ -102,26 +99,20 @@ function summary(Query $fields, Bool $showThresholds): Result<Response, HttpFail
             return Response::text('Invalid stock filters', status: 400);
         }
     }
-    $ledger = loadLedger();
-    if ($ledger == null) { return Response::empty(500); }
-    return match (stockView($ledger, $term ?? '', $lowOnly, $showThresholds)) {
+    return match (stockView($inventory, $term ?? '', $lowOnly, $showThresholds)) {
         Ok($view) => Response::html($view),
         Err($error) => Response::empty(500),
     };
 }
 
-function reorder(): Result<Response, HttpFailure> {
-    $ledger = loadLedger();
-    if ($ledger == null) { return Response::empty(500); }
-    ($skus, $available) = stockLists($ledger);
+function reorder(List<SkuRow<Stock>> $rows): Result<Response, HttpFailure> {
+    $skus = $rows->map(fn ($row) => $row->sku);
     return Response::text('Reorder: ' . $skus->join(', ') . "\n");
 }
 
-function balance(String $sku): Result<Response, HttpFailure> {
+function balance(Inventory $inventory, String $sku): Result<Response, HttpFailure> {
     if ($sku->isEmpty()) { return Response::empty(400); }
-    $ledger = loadLedger();
-    if ($ledger == null) { return Response::empty(500); }
-    ?Int $units = match ($ledger->items[$sku]) {
+    ?Int $units = match ($inventory->items[$sku]) {
         Some($stock) => $stock->balance(),
         None => null,
     };
@@ -129,19 +120,19 @@ function balance(String $sku): Result<Response, HttpFailure> {
     return Response::text("{$sku}: {$units}\n");
 }
 
-function balanceFields(Query $fields): Result<Response, HttpFailure> {
+function balanceFields(Inventory $inventory, Query $fields): Result<Response, HttpFailure> {
     if ($fields->fields()->count() != 1) { return Response::empty(400); }
     return match ($fields->all('sku')[0]) {
-        Some($field) => balance($field->value ?? ''),
+        Some($field) => balance($inventory, $field->value ?? ''),
         None => Response::empty(400),
     };
 }
 
-function balanceBody(Request $request): Result<Response, HttpFailure> {
+function balanceBody(Inventory $inventory, Request $request): Result<Response, HttpFailure> {
     return match ($request->json<BalanceLookup>()) {
-        Ok($lookup) => balance($lookup->sku),
+        Ok($lookup) => balance($inventory, $lookup->sku),
         Err(InputFailure::UnsupportedMediaType) => match ($request->form()) {
-            Ok($fields) => balanceFields($fields),
+            Ok($fields) => balanceFields($inventory, $fields),
             Err(InputFailure::UnsupportedMediaType) => Response::empty(415),
             Err($error) => Response::empty(400),
         },
@@ -159,7 +150,7 @@ function keep(Result<Response, HttpFailure> $response): Result<SessionReply<Reor
     return Ok(SessionReply::Keep($response?));
 }
 
-function respond(Request $request, Router<Action> $router, Action $action, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
+function respond(Request $request, Router<Action> $router, Action $action, Inventory $inventory, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
     return match ($action) {
         Action::Index => keep(match (Url::parse('https://127.0.0.1:8443')) {
             Ok($origin) => match (links($router, $origin)) {
@@ -170,22 +161,22 @@ function respond(Request $request, Router<Action> $router, Action $action, Sessi
         }),
         Action::Health => keep(Response::empty()),
         Action::Summary => keep(match ($request->formQuery()) {
-            Ok($fields) => summary($fields, ($request->cookie('stock_show_reorder_at') ?? '') == '1'),
+            Ok($fields) => summary($inventory, $fields, ($request->cookie('stock_show_reorder_at') ?? '') == '1'),
             Err($error) => Response::text('Invalid stock filters', status: 400),
         }),
         Action::ShowThresholds => keep((Response::empty()?)->withCookie('stock_show_reorder_at', '1', maxAge: 86400)),
         Action::ClearThresholds => keep((Response::empty()?)->withoutCookie('stock_show_reorder_at')),
-        Action::Reorder => keep(reorder()),
+        Action::Reorder => keep(reorder($inventory->priority)),
         Action::BalanceQuery => keep(match ($request->query()) {
-            Ok($fields) => balanceFields($fields),
+            Ok($fields) => balanceFields($inventory, $fields),
             Err($error) => Response::empty(400),
         }),
-        Action::BalanceBody => keep(balanceBody($request)),
-        Action::Review => review($action, $session, $request),
-        Action::ReviewPage => review($action, $session, $request),
-        Action::SubmitReview => review($action, $session, $request),
-        Action::Advance => review($action, $session, $request),
-        Action::Restart => review($action, $session, $request),
+        Action::BalanceBody => keep(balanceBody($inventory, $request)),
+        Action::Review => review($action, $session, $request, $inventory->priority),
+        Action::ReviewPage => review($action, $session, $request, $inventory->priority),
+        Action::SubmitReview => review($action, $session, $request, $inventory->priority),
+        Action::Advance => review($action, $session, $request, $inventory->priority),
+        Action::Restart => review($action, $session, $request, $inventory->priority),
         Action::EndReview => Ok(SessionReply::Destroy(Response::empty()?)),
     };
 }
@@ -214,10 +205,7 @@ function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List
         reviewing: true);
 }
 
-function review(Action $action, Session<ReorderReview> $session, Request $request): Result<SessionReply<ReorderReview>, HttpFailure> {
-    $ledger = loadLedger();
-    if ($ledger == null) { return keep(Response::empty(500)); }
-    ($rows, $available) = stockRows($ledger);
+function review(Action $action, Session<ReorderReview> $session, Request $request, List<SkuRow<Stock>> $rows): Result<SessionReply<ReorderReview>, HttpFailure> {
     $start = reviewAt($rows, 0);
     $review = $session->value() ?? $start;
     if ($action == Action::ReviewPage) {
@@ -247,12 +235,19 @@ function review(Action $action, Session<ReorderReview> $session, Request $reques
 }
 
 #[Pure]
-function handle(Request $request, Router<Action> $table, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
-    return $table->dispatchSession<ReorderReview>($request,
-        fn ($req, $hit) => respond($req, $table, $hit->action, $session), middleware: []);
+function handle(Request $request, Router<Action> $table, Inventory $inventory, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
+    return $table->dispatchSessionWith<ReorderReview, Inventory>($request, $inventory,
+        fn ($req, $hit, $snapshot) => respond($req, $table, $hit->action, $snapshot, $session), middleware: []);
 }
 
 #[Effects(Effect::HttpsListen, Effect::Session)]
+?Ledger $ledger = match (demoLedger(caseSize: 3)) {
+    Ok($book) => $book,
+    Err($error) => null,
+};
+if ($ledger == null) { return ExitStatus::Failure; }
+($priority, $available) = stockRows($ledger);
+$inventory = new Inventory($ledger->items, $priority, $available);
 return match (Router::create([
     new Route(Method::Get, '/', Action::Index),
     new Route(Method::Get, '/health', Action::Health, name: 'stock.health'),
@@ -270,7 +265,8 @@ return match (Router::create([
     new Route(Method::Post, '/balance', Action::BalanceBody),
 ])) {
     Err($failure) => ExitStatus::Failure,
-    Ok($table) => match (Server::serveHttps(handle(...), router: $table, listen: '127.0.0.1:8443', identity: 'stock', session: 'stock-review',
+    Ok($table) => match (Server::serveHttps(handle(...), router: $table, state: $inventory,
+        listen: '127.0.0.1:8443', identity: 'stock', session: 'stock-review',
         maxBodyBytes: 1024, handshakeTimeoutMs: 3000, readTimeoutMs: 3000, writeTimeoutMs: 3000,
         readCookies: ['stock_show_reorder_at'], writeCookies: ['stock_show_reorder_at'])) {
         Ok($served) => ExitStatus::Success,
