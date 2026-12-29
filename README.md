@@ -248,7 +248,7 @@ Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths s
 
 ## Read bin assignments from SQLite
 
-[bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. Only this command needs Blood’s `bsqlite` package. Run `blood pkg add bsqlite --dry-run` from the Kin compiler directory to populate the SDK cache, then return here. As with `http`, the dry run can report `authority approval required` after fetching the package.
+[bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. Both SQLite commands need Blood’s `bsqlite` package. Run `blood pkg add bsqlite --caps Clock,Fs,Stdio --dry-run` from the Kin compiler directory to populate the SDK cache, then return here.
 
 Use Python 3 to create a disposable database from the [SQL fixture](examples/bins.sql). This prints the same [report](expected.txt) as the default demo and removes the database on exit:
 
@@ -275,6 +275,38 @@ PY
 The query binds `Zürich` as the warehouse, so Basel’s Coffee row stays out. A missing SKU defaults to `Main`, SQL `NULL` means `Unassigned`, and the text `0` stays `0`. Duplicate SKUs in the selected warehouse, invalid rows or more than 1,000 matches fail the whole report with status 1.
 
 Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither the snapshot nor its parent directory may be group- or world-writable. Kin rejects invalid grants, symlinks and snapshots with `-wal`, `-shm` or `-journal` siblings with status 2. The HTTPS server still uses the demo ledger and needs no SQLite grant.
+
+## Move one bin assignment
+
+[move-bin](bin/move-bin.kin) takes a warehouse, SKU, current label and new label. It binds all four values in one `UPDATE`. If the stored label no longer matches, the command leaves it alone. `maxChanges: 1` includes foreign-key cascades. If a second row would change, Kin rolls back the entire move.
+
+On Linux with `/proc/self/fd`, use the `bsqlite` setup above. This example creates a separate local database in write-ahead logging (WAL) mode, moves Zürich’s Coffee and checks that Basel’s Coffee stayed put. Python removes the private directory and database on exit.
+
+```sh
+kin permissions bin/move-bin.kin
+kin build bin/move-bin.kin
+python3 - <<'PY'
+import sqlite3, subprocess, tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / 'warehouse.db'
+    db = sqlite3.connect(path)
+    db.execute('PRAGMA journal_mode=WAL')
+    db.executescript(Path('examples/bins.sql').read_text(encoding='utf-8'))
+    db.close()
+    subprocess.run([
+        './build/move-bin', f'--allow-sqlite-write=warehouse={path}', '--',
+        'Zürich', 'Coffee', 'Zürich / B-12', 'Zürich / C-7',
+    ], check=True)
+    db = sqlite3.connect(path)
+    rows = db.execute('SELECT warehouse, label FROM bins WHERE sku = ? ORDER BY warehouse', ('Coffee',))
+    assert rows.fetchall() == [('Basel', 'Basel / A-3'), ('Zürich', 'Zürich / C-7')]
+    db.close()
+PY
+```
+
+The write grant requires an existing WAL database in a directory you own with mode `0700`. A read grant cannot authorize a move. A missing match, busy database or failed update exits with status 1. The command never retries. If it reports an unknown commit outcome, inspect the stored assignment before trying again.
 
 ## Time a stock report
 

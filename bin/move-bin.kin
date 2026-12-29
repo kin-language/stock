@@ -1,0 +1,37 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$warehouse = $args[0] ?? '';
+$sku = $args[1] ?? '';
+$from = $args[2] ?? '';
+$to = $args[3] ?? '';
+if ($args->count() != 4 || $warehouse->isEmpty() || $sku->isEmpty() || $from == $to) {
+    Stderr::write("Usage: move-bin -- WAREHOUSE SKU CURRENT_LABEL NEW_LABEL\n");
+    return ExitStatus::Usage;
+}
+
+($ok, $message) = match (Sqlite::execute(
+    'warehouse',
+    'UPDATE bins SET label = ? WHERE warehouse = ? AND sku = ? AND label = ?',
+    [$to, $warehouse, $sku, $from],
+    maxChanges: 1,
+)) {
+    Ok($count) => match ($count == 1) {
+        true => (true, "Moved one bin assignment\n"),
+        false => (false, "No matching bin assignment at the current label\n"),
+    },
+    Err(SqliteWriteFailure::TooManyChanges) => (false, "Move rolled back: more than one change\n"),
+    Err(SqliteWriteFailure::Busy) => (false, "Bin database is busy\n"),
+    Err(SqliteWriteFailure::CommitUnknown) => (false, "Move outcome unknown: check the database before retrying\n"),
+    Err($error) => (false, "Could not move bin assignment\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
