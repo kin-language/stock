@@ -276,7 +276,11 @@ The query binds `Zürich` as the warehouse, so Basel’s Coffee row stays out. A
 
 Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither the snapshot nor its parent directory may be group- or world-writable. Kin rejects invalid grants, symlinks and snapshots with `-wal`, `-shm` or `-journal` siblings with status 2. The HTTPS server still uses the demo ledger and needs no SQLite grant.
 
-## Move or swap bin assignments
+## Look up, move or swap live bin assignments
+
+[live-bin](bin/live-bin.kin) looks up one warehouse and SKU with `Sqlite::liveOne<BinLabel>`. Each call sees the latest committed label, even while another connection has a pending move. SQL `NULL` prints `Unassigned` and the text `0` prints `0`. Missing or duplicate assignments exit with status 1.
+
+The lookup requires `--allow-sqlite-live-read=warehouse=PATH`. Snapshot, write and transaction-read grants cannot replace it. The command can only select data, though SQLite may open the database for locking and update the shared-memory file.
 
 [move-bin](bin/move-bin.kin) takes a warehouse, SKU, current label and new label. It binds all four values in one `UPDATE`. If the stored label no longer matches, the command leaves it alone. `maxChanges: 1` includes foreign-key cascades. If a second row would change, Kin rolls back the entire move.
 
@@ -287,6 +291,8 @@ Before committing, `swap-bins` reads each pending label with `$tx->one<Bin>` usi
 On Linux with `/proc/self/fd`, use the `bsqlite` setup above. This example creates a local database in write-ahead logging (WAL) mode, moves Zürich’s Coffee, then swaps its new label with Mint’s. Python removes the private directory and database on exit.
 
 ```sh
+kin permissions bin/live-bin.kin
+kin build bin/live-bin.kin
 kin permissions bin/move-bin.kin
 kin build bin/move-bin.kin
 kin permissions bin/swap-bins.kin
@@ -302,14 +308,21 @@ with tempfile.TemporaryDirectory() as directory:
     db.executescript(Path('examples/bins.sql').read_text(encoding='utf-8'))
     db.close()
     grant = f'--allow-sqlite-write=warehouse={path}'
+    lookup = [
+        './build/live-bin', f'--allow-sqlite-live-read=warehouse={path}', '--',
+        'Zürich', 'Coffee',
+    ]
+    assert subprocess.check_output(lookup, text=True) == 'Zürich / B-12\n'
     subprocess.run([
         './build/move-bin', grant, '--',
         'Zürich', 'Coffee', 'Zürich / B-12', 'Zürich / C-7',
     ], check=True)
+    assert subprocess.check_output(lookup, text=True) == 'Zürich / C-7\n'
     subprocess.run([
         './build/swap-bins', grant, '--allow-sqlite-transaction-read=warehouse', '--',
         'Zürich', 'Coffee', 'Zürich / C-7', 'Mint', '0',
     ], check=True)
+    assert subprocess.check_output(lookup, text=True) == '0\n'
     db = sqlite3.connect(path)
     rows = db.execute('SELECT warehouse, sku, label FROM bins ORDER BY warehouse, sku')
     assert rows.fetchall() == [
@@ -320,9 +333,9 @@ with tempfile.TemporaryDirectory() as directory:
 PY
 ```
 
-The write grant requires an existing WAL database in a directory you own with mode `0700`. Only `swap-bins` also needs `--allow-sqlite-transaction-read=warehouse`. This grant names the writer and takes no path. A snapshot grant cannot replace it. Missing grants exit with status 2 before either update runs.
+Both live reads and writes require an existing WAL database in a directory you own with mode `0700`. Only `swap-bins` also needs `--allow-sqlite-transaction-read=warehouse`. This grant names the writer and takes no path. A snapshot grant cannot replace it. Missing grants exit with status 2 before a query or update runs.
 
-A missing match, busy database or failed read or update exits with status 1. Neither command retries. If the commit outcome is unknown, inspect the stored assignments before trying again.
+A missing match, busy database or failed read or update exits with status 1. No command retries automatically. If the commit outcome is unknown, inspect the stored assignments before trying again.
 
 ## Time a stock report
 

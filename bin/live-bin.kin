@@ -1,0 +1,46 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\Database\SqliteLiveFailure;
+use Kin\IO\Stderr;
+
+#[Row]
+#[Record]
+final class BinLabel
+{
+    public ?String $label;
+}
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$warehouse = $args[0] ?? '';
+$sku = $args[1] ?? '';
+if ($args->count() != 2 || $warehouse->isEmpty() || $sku->isEmpty()) {
+    Stderr::write("Usage: live-bin -- WAREHOUSE SKU\n");
+    return ExitStatus::Usage;
+}
+
+($ok, $message) = match (Sqlite::liveOne<BinLabel>(
+    'warehouse',
+    'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
+    [$warehouse, $sku],
+)) {
+    Ok($row) => match ($row) {
+        Some($bin) => (true, $bin->label ?? 'Unassigned'),
+        None => (false, 'No matching bin assignment'),
+    },
+    Err(SqliteLiveFailure::Busy) => (false, 'Bin database is busy'),
+    Err(SqliteLiveFailure::Read($reason)) => match ($reason) {
+        SqliteFailure::TooManyRows => (false, 'Multiple matching bin assignments'),
+        SqliteFailure::Decode => (false, 'Invalid bin label'),
+        SqliteFailure::Query => (false, 'Could not query bin assignments'),
+        SqliteFailure::TooLarge => (false, 'Bin assignment too large'),
+        SqliteFailure::Io => (false, 'Bin storage unavailable'),
+    },
+};
+if (!$ok) {
+    Stderr::write($message . "\n");
+    return ExitStatus::Failure;
+}
+echo $message . "\n";
