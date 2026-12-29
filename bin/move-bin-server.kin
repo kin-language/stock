@@ -1,4 +1,5 @@
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\RequestTransactionFailure;
 use Kin\Database\SqliteWriteFailure;
 use Kin\Database\SqliteWriteRoute;
@@ -11,7 +12,7 @@ use Kin\Http\Route;
 use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
-use App\Stock\Bin;
+use App\Stock\BinLabel;
 
 enum MoveError { case NoMatch; case UnexpectedCount; case UnexpectedLabel; }
 
@@ -42,11 +43,11 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
             [$warehouse, $move->sku, $move->currentLabel, $move->newLabel],
         )?;
         if ($logged != 1) { return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedCount)); }
-        $pending = $tx->one<Bin>(
-            'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
-            [$warehouse, $move->sku],
+        $pending = $tx->one<BinLabel>(
+            Query::table('bins')->where('warehouse', $warehouse)->where('sku', $move->sku),
         )?;
-        if (match ($pending) { Some($bin) => $bin->label != $move->newLabel, None => true }) {
+        ?String $label = match ($pending) { Some($bin) => $bin->label, None => null };
+        if ($label == null || $label != $move->newLabel) {
             return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedLabel));
         }
         return Ok($logged);

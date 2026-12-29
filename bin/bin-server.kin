@@ -1,10 +1,11 @@
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
 use Kin\Database\RequestReadFailure;
 use Kin\Database\SqliteReader;
 use Kin\Http\HttpFailure;
 use Kin\Http\Method;
-use Kin\Http\Query;
+use Kin\Http\Query as HttpQuery;
 use Kin\Http\Request;
 use Kin\Http\Response;
 use Kin\Http\Route;
@@ -18,7 +19,7 @@ enum Action { case Health; case Lookup; case Pair; }
 #[Effects(Effect::SqliteLiveRead, Effect::HttpSqliteReadScope)]
 function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): Result<Response, HttpFailure> {
     if ($hit->action == Action::Health) { return Response::empty(); }
-    ?Query $fields = match ($request->query()) { Ok($query) => $query, Err($error) => null };
+    ?HttpQuery $fields = match ($request->query()) { Ok($query) => $query, Err($error) => null };
     if ($fields == null) { return Response::empty(400); }
     $skus = $fields->all('sku');
     $sku = match ($skus[0]) { Some($field) => $field->value ?? '', None => '' };
@@ -32,8 +33,7 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
             $text = '';
             foreach ([$sku, $other] as $name) {
                 $row = $tx->one<BinLabel>(
-                    'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
-                    ['Zürich', $name],
+                    Query::table('bins')->where('warehouse', 'Zürich')->where('sku', $name),
                 )?;
                 ?String $label = match ($row) {
                     Some($bin) => $bin->label ?? 'Unassigned',
@@ -55,8 +55,7 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
 
     if ($fields->fields()->count() != 1) { return Response::empty(400); }
     $bin = $db->liveOne<BinLabel>(
-        'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
-        ['Zürich', $sku],
+        Query::table('bins')->where('warehouse', 'Zürich')->where('sku', $sku),
     );
     return match ($bin) {
         Ok($row) => match ($row) {

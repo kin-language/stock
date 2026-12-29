@@ -250,7 +250,7 @@ Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths s
 
 [bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. The SQLite commands need Blood’s `bsqlite` package. Run `blood pkg add bsqlite --caps Clock,Fs,Stdio --dry-run` from the Kin compiler directory to populate the SDK cache, then return here.
 
-`bins-sqlite`, `live-bin`, `bin-pair` and `swap-bins` use `Query::table('bins')` for reads. Kin checks their filters, ordering and row fields against `database/migrations/warehouse` at compile time. The snapshot command now uses `--allow-sqlite-read=warehouse=PATH` instead of `--allow-sqlite-read=bins=PATH`. It still needs only snapshot access.
+`bins-sqlite`, `live-bin`, `bin-pair`, `swap-bins` and both bin servers use `Query::table('bins')` for reads. Kin checks their filters, ordering and row fields against `database/migrations/warehouse` at compile time. The snapshot command now uses `--allow-sqlite-read=warehouse=PATH` instead of `--allow-sqlite-read=bins=PATH`. It still needs only snapshot access.
 
 ### Prepare a disposable warehouse
 
@@ -357,7 +357,7 @@ A missing match, busy database or failed read or update exits with status 1. No 
 
 [bin-server](bin/bin-server.kin) is a separate stateless HTTP demo. Each `GET /bin?sku=Coffee` uses the request’s `SqliteReader` to read one committed Zürich assignment. The next request sees a newly committed move even on the same connection. `/health` returns 204 without querying SQLite.
 
-`GET /bin-pair?sku=Coffee&sku=Mint` reports both labels in request order. It runs one lookup per SKU inside `$db->readTransaction`, so a swap that commits between lookups cannot mix labels from different revisions. If either lookup fails, the server returns no partial report.
+`GET /bin-pair?sku=Coffee&sku=Mint` reports both labels in request order. It runs one lookup per SKU inside `$db->readTransaction`, so a swap that commits between lookups cannot mix labels from different revisions. If either lookup fails, the server returns no partial report. Both routes read `BinLabel` rows and display `Unassigned` for a null label.
 
 Use synthetic data only. Other local processes can read these labels without signing in. With the `http` and `bsqlite` packages cached as above, run on Linux:
 
@@ -395,7 +395,7 @@ Supply exactly one nonempty `sku` for `/bin` or two distinct nonempty `sku` valu
 
 [move-bin-server](bin/move-bin-server.kin) updates one Zürich assignment and records the warehouse, SKU and both labels in `bin_moves`. Only `POST /bin/move` receives a writer. The update and audit insert share `maxChanges: 2`.
 
-Before committing, `$tx->one<Bin>` reads the pending label by warehouse and SKU alone. This catches a second assignment even if only one row matched the old label. A failed read, missing row or unexpected label rolls back both writes and returns 500. The read does not count against the two-change limit.
+Before committing, `$tx->one<BinLabel>` reads the pending label by warehouse and SKU alone. The schema allows null labels, but a move must leave the requested label in place. A failed read, missing row, null label or different label rolls back both writes and returns 500. The read does not count against the two-change limit.
 
 **Private development only.** The TLS implementation is experimental. The required `Origin` header does not authenticate a caller. Any local process can send it, so use only the disposable fixture above on a trusted machine.
 
