@@ -250,23 +250,26 @@ Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths s
 
 [bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. The SQLite commands need Blood’s `bsqlite` package. Run `blood pkg add bsqlite --caps Clock,Fs,Stdio --dry-run` from the Kin compiler directory to populate the SDK cache, then return here.
 
-Use Python 3 to create a disposable database from the [SQL fixture](examples/bins.sql). This prints the same [report](expected.txt) as the default demo and removes the database on exit:
+### Prepare a disposable warehouse
+
+Run from the Stock project root on Linux. `kin migrate plan warehouse` shows the [warehouse migrations](database/migrations/warehouse) without opening a database. The first creates `bins` and an index on warehouse and SKU. The second creates the `bin_moves` audit table.
+
+Each SQLite demo uses [warehouse.py](examples/warehouse.py) to create a **new, empty WAL database** in a private temporary directory. It runs `kin migrate apply warehouse --allow-sqlite-migrate=warehouse=PATH` before loading the [sample rows](examples/bins.sql). Only the migration command gets that grant. The helper refuses a nonempty directory, so use a fresh fixture rather than an existing database.
+
+The example below checks both migrations with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
 
 ```sh
 kin permissions bin/bins-sqlite.kin
 kin build bin/bins-sqlite.kin
+kin migrate plan warehouse
 (
     set -e
     dir=$(mktemp -d)
-    trap 'rm -f "$dir/bins.db"; rmdir "$dir"' EXIT
-    python3 - "$dir/bins.db" <<'PY'
-import sqlite3, sys
-from pathlib import Path
-
-db = sqlite3.connect(sys.argv[1])
-db.executescript(Path('examples/bins.sql').read_text(encoding='utf-8'))
-db.close()
-PY
+    trap 'rm -f "$dir/bins.db" "$dir/bins.db-wal" "$dir/bins.db-shm"; rmdir "$dir"' EXIT
+    python3 examples/warehouse.py "$dir/bins.db"
+    kin migrate status warehouse --allow-sqlite-live-read=warehouse="$dir/bins.db"
+    # applied 1 create_bins
+    # applied 2 create_bin_moves
     chmod 400 "$dir/bins.db"
     ./build/bins-sqlite --allow-sqlite-read=bins="$dir/bins.db"
 )
@@ -309,10 +312,7 @@ from pathlib import Path
 
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / 'warehouse.db'
-    db = sqlite3.connect(path)
-    db.execute('PRAGMA journal_mode=WAL')
-    db.executescript(Path('examples/bins.sql').read_text(encoding='utf-8'))
-    db.close()
+    subprocess.run(['python3', 'examples/warehouse.py', path], check=True)
     grant = f'--allow-sqlite-write=warehouse={path}'
     live = f'--allow-sqlite-live-read=warehouse={path}'
     lookup = ['./build/live-bin', live, '--', 'Zürich', 'Coffee']
@@ -361,15 +361,7 @@ kin build bin/move-bin.kin
     set -e
     dir=$(mktemp -d)
     trap 'rm -f "$dir/bins.db" "$dir/bins.db-wal" "$dir/bins.db-shm"; rmdir "$dir"' EXIT
-    python3 - "$dir/bins.db" <<'PY'
-import sqlite3, sys
-from pathlib import Path
-
-db = sqlite3.connect(sys.argv[1])
-db.execute('PRAGMA journal_mode=WAL')
-db.executescript(Path('examples/bins.sql').read_text(encoding='utf-8'))
-db.close()
-PY
+    python3 examples/warehouse.py "$dir/bins.db"
     echo "db=$dir/bins.db"
     ./build/bin-server --allow-http-listen=127.0.0.1:8080 \
         --allow-sqlite-live-read=warehouse="$dir/bins.db" \

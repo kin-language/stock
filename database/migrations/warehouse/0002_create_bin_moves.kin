@@ -1,0 +1,11 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('bin_moves', [
+        Schema::id('id'),
+        Schema::text('warehouse'),
+        Schema::text('sku'),
+        Schema::text('old_label'),
+        Schema::text('new_label'),
+    ]),
+];

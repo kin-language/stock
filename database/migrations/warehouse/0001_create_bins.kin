@@ -1,0 +1,10 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('bins', [
+        Schema::text('warehouse'),
+        Schema::text('sku'),
+        Schema::text('label', nullable: true),
+    ]),
+    Schema::index('bins', 'bins_warehouse_sku', ['warehouse', 'sku']),
+];
