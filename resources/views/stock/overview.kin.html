@@ -1,5 +1,5 @@
 <form method="get">
-    <p><label>SKU contains <input type="search" name="q" value="{{ term }}"></label></p>
+    <p><label>SKU contains <input id="sku-filter" type="search" name="q" value="{{ term }}"></label></p>
     <label><input type="checkbox" name="low" value="1" checked="{{ lowOnly }}"> Low stock only</label>
     <button type="submit">Apply filters</button>
 </form>

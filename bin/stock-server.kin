@@ -5,6 +5,7 @@ use Kin\Html\HtmlFailure;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\LinkFailure;
+use Kin\Http\LocalUrl;
 use Kin\Http\Method;
 use Kin\Http\Query;
 use Kin\Http\Request;
@@ -57,6 +58,14 @@ function productSection(String $heading, List<SkuRow<Stock>> $rows, Bool $showTh
     return Html::view('components.products', heading: $heading, items: $items->freeze());
 }
 
+function page(String $title, Html $content, String $path, String $label): Result<HtmlDocument, HtmlFailure> {
+    $body = match (LocalUrl::parse($path)) {
+        Ok($link) => Html::view('layouts.app', title: $title, content: $content, link: $link, label: $label),
+        Err($error) => Err(HtmlFailure::InvalidText),
+    }?;
+    return Html::document(title: $title, lang: 'en', body: $body);
+}
+
 function stockView(Ledger $ledger, String $term, Bool $lowOnly, Bool $showThresholds): Result<HtmlDocument, HtmlFailure> {
     ($low, $available) = stockRows($ledger);
     $priority = $low->filter(fn ($row) => $row->sku->contains($term));
@@ -68,9 +77,7 @@ function stockView(Ledger $ledger, String $term, Bool $lowOnly, Bool $showThresh
             available: productSection('Above reserve', $others, $showThresholds)?),
     }?;
     $content = Html::view('stock.overview', term: $term, lowOnly: $lowOnly, results: $results)?;
-    $title = 'Stock overview';
-    $body = Html::view('layouts.app', title: $title, content: $content)?;
-    return Html::document(title: $title, lang: 'en', body: $body);
+    return page('Stock overview', $content, path: '/review', label: 'Review low stock');
 }
 
 function summary(Query $fields, Bool $showThresholds): Result<Response, HttpFailure> {
@@ -192,9 +199,7 @@ function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List
     }?;
     $content = Html::render('<p>Reviewed {{ count }} of {{ total }}</p>{{ advance }}{{ reset }}',
         count: $review->reviewed, total: $rows->count(), advance: $advance, reset: $reset)?;
-    $title = 'Reorder review';
-    $body = Html::view('layouts.app', title: $title, content: $content)?;
-    return Html::document(title: $title, lang: 'en', body: $body);
+    return page('Reorder review', $content, path: '/stock#sku-filter', label: 'Search stock');
 }
 
 function review(Action $action, Session<ReorderReview> $session, Request $request): Result<SessionReply<ReorderReview>, HttpFailure> {
