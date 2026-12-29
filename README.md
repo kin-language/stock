@@ -50,7 +50,9 @@ Use `stock "$base/stock"` or open `https://127.0.0.1:8443/stock` in a browser th
 
 The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. The typed `productSection` function builds a [product list](resources/views/components/products.kin.html) for each matching group in reorder priority, then above reserve. `Html::document` wraps the [overview](resources/views/stock/overview.kin.html) and [layout](resources/views/layouts/app.kin.html) in a complete page. Rebuild after editing the templates. The binary embeds them and needs no file grant.
 
-Choose **Review low stock** to review the full reorder list. **Search stock** returns to the unfiltered overview and focuses the SKU field. The shared layout uses `LocalUrl` links for both directions, with `/stock#sku-filter` targeting the search input. Switching pages keeps your review progress.
+Choose **Review low stock** to review the full reorder list. From there, **Search stock** returns to the unfiltered overview and focuses the SKU field. Switching pages uses `LocalUrl` links and keeps your review progress.
+
+The shared navigation marks the current page in bold and with `aria-current="page"`. Choose the current link to jump to the SKU field or review progress without reloading the page or clearing your filters.
 
 The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generate links from the same routes that handle requests. The absolute link uses the fixed loopback origin. `/reorder` replays the demo ledger and uses the report’s low-stock ordering.
 

@@ -58,11 +58,19 @@ function productSection(String $heading, List<SkuRow<Stock>> $rows, Bool $showTh
     return Html::view('components.products', heading: $heading, items: $items->freeze());
 }
 
-function page(String $title, Html $content, String $description, String $path, String $label): Result<HtmlDocument, HtmlFailure> {
-    $body = match (LocalUrl::parse($path)) {
-        Ok($link) => Html::view('layouts.app', title: $title, content: $content, link: $link, label: $label),
+function page(String $title, Html $content, String $description, Bool $reviewing): Result<HtmlDocument, HtmlFailure> {
+    $path = match ($reviewing) {
+        true => '/stock#sku-filter',
+        false => '/review',
+    };
+    $navigation = match (LocalUrl::parse($path)) {
+        Ok($link) => match ($reviewing) {
+            true => Html::render('<a href="{{ link }}">Search stock</a> · <strong><a href="#review-progress" aria-current="page">Review low stock</a></strong>', link: $link),
+            false => Html::render('<strong><a href="#sku-filter" aria-current="page">Search stock</a></strong> · <a href="{{ link }}">Review low stock</a>', link: $link),
+        },
         Err($error) => Err(HtmlFailure::InvalidText),
     }?;
+    $body = Html::view('layouts.app', title: $title, content: $content, navigation: $navigation)?;
     return Html::document(title: $title, lang: 'en', body: $body, description: $description);
 }
 
@@ -79,7 +87,7 @@ function stockView(Ledger $ledger, String $term, Bool $lowOnly, Bool $showThresh
     $content = Html::view('stock.overview', term: $term, lowOnly: $lowOnly, results: $results)?;
     return page('Stock overview', $content,
         description: 'Search by SKU to see units on hand and find products at or below their reorder threshold.',
-        path: '/review', label: 'Review low stock');
+        reviewing: false);
 }
 
 function summary(Query $fields, Bool $showThresholds): Result<Response, HttpFailure> {
@@ -199,11 +207,11 @@ function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List
         true => Html::render('<form method="post">{{ csrf }}<input type="hidden" name="reset" value="yes"><button type="submit">Reset review</button></form>', csrf: $session->csrf()),
         false => Html::render(''),
     }?;
-    $content = Html::render('<p>Reviewed {{ count }} of {{ total }}</p>{{ advance }}{{ reset }}',
+    $content = Html::render('<p id="review-progress">Reviewed {{ count }} of {{ total }}</p>{{ advance }}{{ reset }}',
         count: $review->reviewed, total: $rows->count(), advance: $advance, reset: $reset)?;
     return page('Reorder review', $content,
         description: 'Review low-stock products one at a time, then copy the reorder list.',
-        path: '/stock#sku-filter', label: 'Search stock');
+        reviewing: true);
 }
 
 function review(Action $action, Session<ReorderReview> $session, Request $request): Result<SessionReply<ReorderReview>, HttpFailure> {
