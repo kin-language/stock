@@ -345,6 +345,48 @@ Both live reads and writes require an existing WAL database in a directory you o
 
 A missing match, busy database or failed read or update exits with status 1. No command retries automatically. If the commit outcome is unknown, inspect the stored assignments before trying again.
 
+## Serve live Zürich bin labels locally
+
+[bin-server](bin/bin-server.kin) is a separate stateless HTTP demo. Each `GET /bin?sku=Coffee` uses the request’s `SqliteReader` to read one committed Zürich assignment. The next request sees a newly committed move even on the same connection. `/health` returns 204 without querying SQLite.
+
+Use synthetic data only. Other local processes can read these labels without signing in. With the `http` and `bsqlite` packages cached as above, run on Linux:
+
+```sh
+kin permissions bin/bin-server.kin
+kin build bin/bin-server.kin
+kin build bin/move-bin.kin
+(
+    set -e
+    dir=$(mktemp -d)
+    trap 'rm -f "$dir/bins.db" "$dir/bins.db-wal" "$dir/bins.db-shm"; rmdir "$dir"' EXIT
+    python3 - "$dir/bins.db" <<'PY'
+import sqlite3, sys
+from pathlib import Path
+
+db = sqlite3.connect(sys.argv[1])
+db.execute('PRAGMA journal_mode=WAL')
+db.executescript(Path('examples/bins.sql').read_text(encoding='utf-8'))
+db.close()
+PY
+    echo "db=$dir/bins.db"
+    ./build/bin-server --allow-http-listen=127.0.0.1:8080 \
+        --allow-sqlite-live-read=warehouse="$dir/bins.db" \
+        --allow-http-sqlite-read=warehouse@http://127.0.0.1:8080
+)
+```
+
+The last grant ties `warehouse` to the exact scheme, address and port. The server has no write grant. In a second terminal, paste the printed `db=...` line, then run:
+
+```sh
+curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin?sku=Coffee'
+# Zürich / B-12
+./build/move-bin --allow-sqlite-write=warehouse="$db" -- Zürich Coffee 'Zürich / B-12' 'Zürich / C-7'
+curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin?sku=Coffee'
+# Zürich / C-7
+```
+
+Supply exactly one nonempty `sku` or the server returns 400. A missing assignment returns 404, a busy database returns 503 and other read failures return 500. Stop the server with Ctrl+C in the first terminal to remove the disposable database.
+
 ## Time a stock report
 
 [bins-timed](bin/bins-timed.kin) appends the UTC completion timestamp and elapsed microseconds to the same report:
