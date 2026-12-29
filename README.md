@@ -391,13 +391,13 @@ curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin-pair?sku=Coffee&sku=Mint'
 
 Supply exactly one nonempty `sku` for `/bin` or two distinct nonempty `sku` values for `/bin-pair`. Invalid queries return 400. A missing assignment returns 404, a busy database returns 503 and other read failures return 500. Stop the server with Ctrl+C in the first terminal to remove the disposable database.
 
-### Move one Zürich bin over HTTPS
+### Move and audit one Zürich bin over HTTPS
 
-[move-bin-server](bin/move-bin-server.kin) accepts one conditional update on the named `bins.move` route. Only `POST /bin/move` receives a writer. The route fixes the warehouse to Zürich and the JSON body supplies the SKU, current label and new label. `maxChanges: 1` rolls back the move if multiple rows match.
+[move-bin-server](bin/move-bin-server.kin) updates one Zürich assignment and records the warehouse, SKU and both labels in `bin_moves`. Only `POST /bin/move` receives a writer. Its write-only transaction shares `maxChanges: 2` across the update and audit insert. If the current label does not match exactly one row or the audit insert fails, neither change commits.
 
 **Private development only.** The TLS implementation is experimental. The required `Origin` header does not authenticate a caller. Any local process can send it, so use only the disposable fixture above on a trusted machine.
 
-Start the live bin reader above with a fresh fixture. In a second terminal, paste its printed `db=...` line, then run:
+Start the live bin reader above with a fresh fixture that includes `bin_moves`. In a second terminal, paste its printed `db=...` line, then run the writer. Both HTTP grants must name the same HTTPS endpoint, method and `bins.move` route:
 
 ```sh
 kin permissions bin/move-bin-server.kin
@@ -415,7 +415,8 @@ kin build bin/move-bin-server.kin
     ./build/move-bin-server --allow-https-listen=stock@127.0.0.1:8444 \
         --allow-tls-chain=stock="$tls/stock.pem" --allow-tls-key=stock="$tls/stock.key" \
         --allow-sqlite-write=warehouse="$db" \
-        '--allow-http-sqlite-write=warehouse@https://127.0.0.1:8444#POST:bins.move'
+        '--allow-http-sqlite-write=warehouse@https://127.0.0.1:8444#POST:bins.move' \
+        '--allow-http-sqlite-write-scope=warehouse@https://127.0.0.1:8444#POST:bins.move'
 )
 ```
 
@@ -434,7 +435,22 @@ curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin?sku=Coffee'
 # Zürich / C-7
 ```
 
-Empty fields or identical labels return 422. A busy writer returns 503. After a 500 or lost connection, check the stored label before retrying because the move may have committed. Stop the writer first, then the reader, with Ctrl+C to remove the identity and database.
+Empty fields or identical labels return 422. A busy writer returns 503. After a 500 or lost connection, check the stored label and audit log before retrying because the move may have committed.
+
+Stop the writer with Ctrl+C to remove its TLS identity. In that same terminal, verify that the two requests produced only one audit entry:
+
+```sh
+python3 - "$db" <<'PY'
+import sqlite3, sys
+
+db = sqlite3.connect(sys.argv[1])
+rows = db.execute('SELECT warehouse, sku, old_label, new_label FROM bin_moves ORDER BY id')
+assert rows.fetchall() == [('Zürich', 'Coffee', 'Zürich / B-12', 'Zürich / C-7')]
+db.close()
+PY
+```
+
+Stop the reader with Ctrl+C to remove the disposable database.
 
 ## Time a stock report
 

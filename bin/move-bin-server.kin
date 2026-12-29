@@ -1,5 +1,5 @@
 use Kin\Cli\ExitStatus;
-use Kin\Database\RequestWriteFailure;
+use Kin\Database\RequestTransactionFailure;
 use Kin\Database\SqliteWriteFailure;
 use Kin\Database\SqliteWriteRoute;
 use Kin\Database\SqliteWriter;
@@ -12,13 +12,15 @@ use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 
+enum MoveError { case NoMatch; case UnexpectedCount; }
+
 #[Json] #[Record] final class BinMove {
     public String $sku;
     public String $currentLabel;
     public String $newLabel;
 }
 
-#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite)]
+#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope)]
 function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): Result<Response, HttpFailure> {
     ?BinMove $move = match ($request->json<BinMove>()) { Ok($value) => $value, Err($error) => null };
     if ($move == null) { return Response::empty(400); }
@@ -26,14 +28,28 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
         $move->currentLabel == $move->newLabel) {
         return Response::empty(422);
     }
-    $result = $db->execute(
-        'UPDATE bins SET label = ? WHERE warehouse = ? AND sku = ? AND label = ?',
-        [$move->newLabel, $hit->action, $move->sku, $move->currentLabel],
-        maxChanges: 1,
-    );
+    $warehouse = $hit->action;
+    $result = $db->transaction<Int, MoveError>(fn ($tx) {
+        $changed = $tx->execute(
+            'UPDATE bins SET label = ? WHERE warehouse = ? AND sku = ? AND label = ?',
+            [$move->newLabel, $warehouse, $move->sku, $move->currentLabel],
+        )?;
+        if ($changed == 0) { return Err(RequestTransactionFailure::Aborted(MoveError::NoMatch)); }
+        if ($changed != 1) { return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedCount)); }
+        $logged = $tx->execute(
+            'INSERT INTO bin_moves (warehouse, sku, old_label, new_label) VALUES (?, ?, ?, ?)',
+            [$warehouse, $move->sku, $move->currentLabel, $move->newLabel],
+        )?;
+        if ($logged != 1) { return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedCount)); }
+        return Ok($logged);
+    }, maxChanges: 2);
     return match ($result) {
-        Ok($count) => match ($count == 1) { true => Response::empty(204), false => Response::empty(409) },
-        Err(RequestWriteFailure::Database($error)) => match ($error) {
+        Ok($count) => Response::empty(204),
+        Err(RequestTransactionFailure::Aborted($reason)) => match ($reason) {
+            MoveError::NoMatch => Response::empty(409),
+            MoveError::UnexpectedCount => Response::empty(500),
+        },
+        Err(RequestTransactionFailure::Database($error)) => match ($error) {
             SqliteWriteFailure::Busy => Response::empty(503),
             SqliteWriteFailure::Constraint => Response::empty(409),
             SqliteWriteFailure::TooManyChanges => Response::empty(500),
@@ -42,16 +58,17 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
             SqliteWriteFailure::Io => Response::empty(500),
             SqliteWriteFailure::CommitUnknown => Response::empty(500),
         },
-        Err(RequestWriteFailure::AlreadyAttempted) => Response::empty(500),
+        Err(RequestTransactionFailure::TooManyStatements) => Response::empty(500),
+        Err(RequestTransactionFailure::AlreadyAttempted) => Response::empty(500),
     };
 }
 
-#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite)]
+#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope)]
 function handle(Request $request, Router<String> $router, SqliteWriteRoute $route): Result<Response, HttpFailure> {
     return $router->dispatchWrite($request, $route, moveBin(...), middleware: []);
 }
 
-#[Effects(Effect::HttpsListen, Effect::SqliteWrite, Effect::HttpSqliteWrite)]
+#[Effects(Effect::HttpsListen, Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope)]
 return match (Router::create([new Route(Method::Post, '/bin/move', 'Zürich', name: 'bins.move')])) {
     Err($error) => ExitStatus::Failure,
     Ok($router) => match (Server::serveHttps(handle(...), router: $router,
