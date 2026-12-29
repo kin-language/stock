@@ -11,8 +11,9 @@ use Kin\Http\Route;
 use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
+use App\Stock\Bin;
 
-enum MoveError { case NoMatch; case UnexpectedCount; }
+enum MoveError { case NoMatch; case UnexpectedCount; case UnexpectedLabel; }
 
 #[Json] #[Record] final class BinMove {
     public String $sku;
@@ -20,7 +21,7 @@ enum MoveError { case NoMatch; case UnexpectedCount; }
     public String $newLabel;
 }
 
-#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope)]
+#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope, Effect::HttpSqliteTransactionRead)]
 function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): Result<Response, HttpFailure> {
     ?BinMove $move = match ($request->json<BinMove>()) { Ok($value) => $value, Err($error) => null };
     if ($move == null) { return Response::empty(400); }
@@ -41,6 +42,13 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
             [$warehouse, $move->sku, $move->currentLabel, $move->newLabel],
         )?;
         if ($logged != 1) { return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedCount)); }
+        $pending = $tx->one<Bin>(
+            'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
+            [$warehouse, $move->sku],
+        )?;
+        if (match ($pending) { Some($bin) => $bin->label != $move->newLabel, None => true }) {
+            return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedLabel));
+        }
         return Ok($logged);
     }, maxChanges: 2);
     return match ($result) {
@@ -48,7 +56,9 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
         Err(RequestTransactionFailure::Aborted($reason)) => match ($reason) {
             MoveError::NoMatch => Response::empty(409),
             MoveError::UnexpectedCount => Response::empty(500),
+            MoveError::UnexpectedLabel => Response::empty(500),
         },
+        Err(RequestTransactionFailure::Read($error)) => Response::empty(500),
         Err(RequestTransactionFailure::Database($error)) => match ($error) {
             SqliteWriteFailure::Busy => Response::empty(503),
             SqliteWriteFailure::Constraint => Response::empty(409),
@@ -63,12 +73,12 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
     };
 }
 
-#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope)]
+#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope, Effect::HttpSqliteTransactionRead)]
 function handle(Request $request, Router<String> $router, SqliteWriteRoute $route): Result<Response, HttpFailure> {
     return $router->dispatchWrite($request, $route, moveBin(...), middleware: []);
 }
 
-#[Effects(Effect::HttpsListen, Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope)]
+#[Effects(Effect::HttpsListen, Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope, Effect::HttpSqliteTransactionRead)]
 return match (Router::create([new Route(Method::Post, '/bin/move', 'Zürich', name: 'bins.move')])) {
     Err($error) => ExitStatus::Failure,
     Ok($router) => match (Server::serveHttps(handle(...), router: $router,

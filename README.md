@@ -393,11 +393,13 @@ Supply exactly one nonempty `sku` for `/bin` or two distinct nonempty `sku` valu
 
 ### Move and audit one Zürich bin over HTTPS
 
-[move-bin-server](bin/move-bin-server.kin) updates one Zürich assignment and records the warehouse, SKU and both labels in `bin_moves`. Only `POST /bin/move` receives a writer. Its write-only transaction shares `maxChanges: 2` across the update and audit insert. If the current label does not match exactly one row or the audit insert fails, neither change commits.
+[move-bin-server](bin/move-bin-server.kin) updates one Zürich assignment and records the warehouse, SKU and both labels in `bin_moves`. Only `POST /bin/move` receives a writer. The update and audit insert share `maxChanges: 2`.
+
+Before committing, `$tx->one<Bin>` reads the pending label by warehouse and SKU alone. This catches a second assignment even if only one row matched the old label. A failed read, missing row or unexpected label rolls back both writes and returns 500. The read does not count against the two-change limit.
 
 **Private development only.** The TLS implementation is experimental. The required `Origin` header does not authenticate a caller. Any local process can send it, so use only the disposable fixture above on a trusted machine.
 
-Start the live bin reader above with a fresh fixture that includes `bin_moves`. In a second terminal, paste its printed `db=...` line, then run the writer. Both HTTP grants must name the same HTTPS endpoint, method and `bins.move` route:
+Start the live bin reader above with a fresh fixture that includes `bin_moves`. In a second terminal, paste its printed `db=...` line, then run the writer. All three HTTP database grants must name the same HTTPS endpoint, method and `bins.move` route. Neither the CLI transaction-read grant nor the independent HTTP reader grant permits reading pending changes.
 
 ```sh
 kin permissions bin/move-bin-server.kin
@@ -416,7 +418,8 @@ kin build bin/move-bin-server.kin
         --allow-tls-chain=stock="$tls/stock.pem" --allow-tls-key=stock="$tls/stock.key" \
         --allow-sqlite-write=warehouse="$db" \
         '--allow-http-sqlite-write=warehouse@https://127.0.0.1:8444#POST:bins.move' \
-        '--allow-http-sqlite-write-scope=warehouse@https://127.0.0.1:8444#POST:bins.move'
+        '--allow-http-sqlite-write-scope=warehouse@https://127.0.0.1:8444#POST:bins.move' \
+        '--allow-http-sqlite-transaction-read=warehouse@https://127.0.0.1:8444#POST:bins.move'
 )
 ```
 
