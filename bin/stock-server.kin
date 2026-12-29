@@ -269,6 +269,7 @@ return match (Router::create([
         listen: '127.0.0.1:8443', identity: 'stock', session: 'stock-review',
         maxConnections: 4, maxHandlers: 2, maxRequestsPerConnection: 50, idleTimeoutMs: 1500,
         maxBodyBytes: 1024, handshakeTimeoutMs: 3000, readTimeoutMs: 3000, writeTimeoutMs: 3000,
+        drainTimeoutMs: 5000,
         readCookies: ['stock_show_reorder_at'], writeCookies: ['stock_show_reorder_at'])) {
         Ok($served) => ExitStatus::Success,
         Err(ServerFailure::InvalidIdentity) => ExitStatus::Usage,

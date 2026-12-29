@@ -66,6 +66,8 @@ One more request for a busy session can wait up to one second without occupying 
 
 `Server::serveHttps` takes the read-only `Inventory` as `state:`. `dispatchSessionWith<ReorderReview, Inventory>` shares the same balances and ordered rows across requests while each browser keeps its own review progress. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
 
+On Ctrl+C or SIGTERM, Stock stops accepting connections, closes idle connections and incomplete uploads, and returns 503 to queued reviews. Running handlers, replies and TLS shutdown share a five-second budget (`drainTimeoutMs: 5000`). If that expires, Stock closes the remaining connections and waits for handlers to finish before exiting with status 1. A write can still commit after the client disconnects, so don’t retry it automatically.
+
 Other local processes can reach this development server, so use synthetic data only. When finished, stop it with Ctrl+C in the first terminal and run `rm -f "$tls/stock.key" "$tls/stock.pem" && rmdir "$tls"` there.
 
 ### Prepare the client for writes
