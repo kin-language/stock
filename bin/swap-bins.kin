@@ -1,13 +1,15 @@
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteWriteFailure;
 use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
+use App\Stock\Bin;
 
 enum SwapError { case UnexpectedAssignment; }
 
-#[Effects(Effect::Args, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $warehouse = $args[0] ?? '';
 $first = $args[1] ?? '';
@@ -33,6 +35,14 @@ $result = Sqlite::transaction<Int, SwapError>(
             [$firstLabel, $warehouse, $second, $secondLabel],
         )?;
         if ($b != 1) { return Err(TransactionFailure::Aborted(SwapError::UnexpectedAssignment)); }
+        foreach ([$first => $secondLabel, $second => $firstLabel] as $sku => $expected) {
+            $row = $tx->one<Bin>(
+                'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
+                [$warehouse, $sku],
+            )?;
+            $matches = match ($row) { Some($bin) => $bin->label == $expected, None => false };
+            if (!$matches) { return Err(TransactionFailure::Aborted(SwapError::UnexpectedAssignment)); }
+        }
         return Ok($a + $b);
     },
     maxChanges: 2,
@@ -41,6 +51,13 @@ $result = Sqlite::transaction<Int, SwapError>(
 ($ok, $message) = match ($result) {
     Ok($count) => (true, "Swapped {$count} bin assignments\n"),
     Err(TransactionFailure::Aborted($reason)) => (false, "Expected one matching assignment per SKU\n"),
+    Err(TransactionFailure::Read($error)) => (false, match ($error) {
+        SqliteFailure::TooManyRows => "Multiple assignments for one SKU\n",
+        SqliteFailure::Decode => "Invalid bin label\n",
+        SqliteFailure::Query => "Could not query bin assignments\n",
+        SqliteFailure::TooLarge => "Bin assignments too large\n",
+        SqliteFailure::Io => "Bin storage unavailable\n",
+    }),
     Err(TransactionFailure::Database($error)) => match ($error) {
         SqliteWriteFailure::CommitUnknown => (false, "Swap outcome unknown: check both assignments before retrying\n"),
         SqliteWriteFailure::Busy => (false, "Bin database is busy\n"),

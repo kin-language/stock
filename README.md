@@ -280,7 +280,9 @@ Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither
 
 [move-bin](bin/move-bin.kin) takes a warehouse, SKU, current label and new label. It binds all four values in one `UPDATE`. If the stored label no longer matches, the command leaves it alone. `maxChanges: 1` includes foreign-key cascades. If a second row would change, Kin rolls back the entire move.
 
-[swap-bins](bin/swap-bins.kin) takes a warehouse and two SKU/label pairs. Both updates share one `Sqlite::transaction` with `maxChanges: 2`. Each must match exactly one row. If Mint’s label is stale, the transaction undoes Coffee’s update too. Only the outer `Ok` confirms the swap.
+[swap-bins](bin/swap-bins.kin) takes a warehouse and two SKU/label pairs. Both updates share one `Sqlite::transaction` with `maxChanges: 2`. Each must match exactly one row. If Mint’s label is stale, the transaction undoes Coffee’s update too.
+
+Before committing, `swap-bins` reads each pending label with `$tx->one<Bin>` using just the warehouse and SKU. A second assignment for the same SKU fails the read even if its label differs. A failed read or unexpected label rolls back both updates. Only the outer `Ok` confirms the swap.
 
 On Linux with `/proc/self/fd`, use the `bsqlite` setup above. This example creates a local database in write-ahead logging (WAL) mode, moves Zürich’s Coffee, then swaps its new label with Mint’s. Python removes the private directory and database on exit.
 
@@ -305,7 +307,7 @@ with tempfile.TemporaryDirectory() as directory:
         'Zürich', 'Coffee', 'Zürich / B-12', 'Zürich / C-7',
     ], check=True)
     subprocess.run([
-        './build/swap-bins', grant, '--',
+        './build/swap-bins', grant, '--allow-sqlite-transaction-read=warehouse', '--',
         'Zürich', 'Coffee', 'Zürich / C-7', 'Mint', '0',
     ], check=True)
     db = sqlite3.connect(path)
@@ -318,7 +320,9 @@ with tempfile.TemporaryDirectory() as directory:
 PY
 ```
 
-The write grant requires an existing WAL database in a directory you own with mode `0700`. A read grant cannot authorize either command. A missing match, busy database or failed update exits with status 1. Neither command retries. If the commit outcome is unknown, inspect the stored assignments before trying again.
+The write grant requires an existing WAL database in a directory you own with mode `0700`. Only `swap-bins` also needs `--allow-sqlite-transaction-read=warehouse`. This grant names the writer and takes no path. A snapshot grant cannot replace it. Missing grants exit with status 2 before either update runs.
+
+A missing match, busy database or failed read or update exits with status 1. Neither command retries. If the commit outcome is unknown, inspect the stored assignments before trying again.
 
 ## Time a stock report
 
