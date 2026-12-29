@@ -58,6 +58,8 @@ The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generat
 
 Before listening, the server replays the ledger once, sorts the low-stock rows and validates its routes. A duplicate price SKU or invalid route table stops startup with status 1.
 
+Each HTTPS connection can serve up to 50 requests, including the first. The server closes an idle connection after 1.5 seconds. To try two lookups on one connection, run `stock -v "$base/balance?sku=Tea" "$base/balance?sku=Coffee"` and look for curl’s reuse message.
+
 With `maxConnections: 4`, the server can answer a balance lookup while three other clients are still connecting or sending requests. Handlers run one at a time. For example, if two tabs in the same session submit Coffee after reviewing Cocoa, the first complete submission advances to Mint. The later one gets 409 without advancing again.
 
 `Server::serveHttps` takes the read-only `Inventory` as `state:`. `dispatchSessionWith<ReorderReview, Inventory>` shares the same balances and ordered rows across requests while each browser keeps its own review progress. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
