@@ -391,6 +391,51 @@ curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin-pair?sku=Coffee&sku=Mint'
 
 Supply exactly one nonempty `sku` for `/bin` or two distinct nonempty `sku` values for `/bin-pair`. Invalid queries return 400. A missing assignment returns 404, a busy database returns 503 and other read failures return 500. Stop the server with Ctrl+C in the first terminal to remove the disposable database.
 
+### Move one Zürich bin over HTTPS
+
+[move-bin-server](bin/move-bin-server.kin) accepts one conditional update on the named `bins.move` route. Only `POST /bin/move` receives a writer. The route fixes the warehouse to Zürich and the JSON body supplies the SKU, current label and new label. `maxChanges: 1` rolls back the move if multiple rows match.
+
+**Private development only.** The TLS implementation is experimental. The required `Origin` header does not authenticate a caller. Any local process can send it, so use only the disposable fixture above on a trusted machine.
+
+Start the live bin reader above with a fresh fixture. In a second terminal, paste its printed `db=...` line, then run:
+
+```sh
+kin permissions bin/move-bin-server.kin
+kin build bin/move-bin-server.kin
+(
+    set -e
+    tls=$(mktemp -d /dev/shm/stock-move.XXXXXXXX)
+    trap 'rm -f "$tls/stock.key" "$tls/stock.pem"; rmdir "$tls"' EXIT
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+        -x509 -days 1 -subj /CN=stock -addext subjectAltName=IP:127.0.0.1 \
+        -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=serverAuth \
+        -keyout "$tls/stock.key" -out "$tls/stock.pem"
+    chmod 600 "$tls/stock.key"
+    echo "cert=$tls/stock.pem"
+    ./build/move-bin-server --allow-https-listen=stock@127.0.0.1:8444 \
+        --allow-tls-chain=stock="$tls/stock.pem" --allow-tls-key=stock="$tls/stock.key" \
+        --allow-sqlite-write=warehouse="$db" \
+        '--allow-http-sqlite-write=warehouse@https://127.0.0.1:8444#POST:bins.move'
+)
+```
+
+In a third terminal, paste the printed `cert=...` line. The first move returns 204. Repeating it returns 409 because the old label no longer matches.
+
+```sh
+move_coffee() {
+    curl --noproxy '*' --cacert "$cert" --http1.1 -sS -w '%{http_code}\n' \
+        -H 'Origin: https://127.0.0.1:8444' -H 'Content-Type: application/json' \
+        --data '{"sku":"Coffee","currentLabel":"Zürich / B-12","newLabel":"Zürich / C-7"}' \
+        https://127.0.0.1:8444/bin/move
+}
+move_coffee
+move_coffee
+curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin?sku=Coffee'
+# Zürich / C-7
+```
+
+Empty fields or identical labels return 422. A busy writer returns 503. After a 500 or lost connection, check the stored label before retrying because the move may have committed. Stop the writer first, then the reader, with Ctrl+C to remove the identity and database.
+
 ## Time a stock report
 
 [bins-timed](bin/bins-timed.kin) appends the UTC completion timestamp and elapsed microseconds to the same report:
