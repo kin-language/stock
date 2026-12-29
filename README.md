@@ -282,6 +282,10 @@ Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither
 
 The lookup requires `--allow-sqlite-live-read=warehouse=PATH`. Snapshot, write and transaction-read grants cannot replace it. The command can only select data, though SQLite may open the database for locking and update the shared-memory file.
 
+[bin-pair](bin/bin-pair.kin) reports two distinct SKUs in the same warehouse. It runs one lookup per SKU inside `Sqlite::readTransaction`, so a swap that commits between queries cannot mix old and new labels. If either assignment is missing or duplicated, the command prints no partial report and exits with status 1.
+
+Run `./build/bin-pair --allow-sqlite-live-read=warehouse=PATH --allow-sqlite-read-scope=warehouse -- Zürich Coffee Mint`. The live grant identifies the database. The scope grant names that same database without a path and allows both queries to share a snapshot. No write grant is needed.
+
 [move-bin](bin/move-bin.kin) takes a warehouse, SKU, current label and new label. It binds all four values in one `UPDATE`. If the stored label no longer matches, the command leaves it alone. `maxChanges: 1` includes foreign-key cascades. If a second row would change, Kin rolls back the entire move.
 
 [swap-bins](bin/swap-bins.kin) takes a warehouse and two SKU/label pairs. Both updates share one `Sqlite::transaction` with `maxChanges: 2`. Each must match exactly one row. If Mint’s label is stale, the transaction undoes Coffee’s update too.
@@ -293,6 +297,8 @@ On Linux with `/proc/self/fd`, use the `bsqlite` setup above. This example creat
 ```sh
 kin permissions bin/live-bin.kin
 kin build bin/live-bin.kin
+kin permissions bin/bin-pair.kin
+kin build bin/bin-pair.kin
 kin permissions bin/move-bin.kin
 kin build bin/move-bin.kin
 kin permissions bin/swap-bins.kin
@@ -308,21 +314,23 @@ with tempfile.TemporaryDirectory() as directory:
     db.executescript(Path('examples/bins.sql').read_text(encoding='utf-8'))
     db.close()
     grant = f'--allow-sqlite-write=warehouse={path}'
-    lookup = [
-        './build/live-bin', f'--allow-sqlite-live-read=warehouse={path}', '--',
-        'Zürich', 'Coffee',
+    live = f'--allow-sqlite-live-read=warehouse={path}'
+    lookup = ['./build/live-bin', live, '--', 'Zürich', 'Coffee']
+    pair = [
+        './build/bin-pair', live, '--allow-sqlite-read-scope=warehouse', '--',
+        'Zürich', 'Coffee', 'Mint',
     ]
     assert subprocess.check_output(lookup, text=True) == 'Zürich / B-12\n'
     subprocess.run([
         './build/move-bin', grant, '--',
         'Zürich', 'Coffee', 'Zürich / B-12', 'Zürich / C-7',
     ], check=True)
-    assert subprocess.check_output(lookup, text=True) == 'Zürich / C-7\n'
+    assert subprocess.check_output(pair, text=True) == 'Coffee: Zürich / C-7\nMint: 0\n'
     subprocess.run([
         './build/swap-bins', grant, '--allow-sqlite-transaction-read=warehouse', '--',
         'Zürich', 'Coffee', 'Zürich / C-7', 'Mint', '0',
     ], check=True)
-    assert subprocess.check_output(lookup, text=True) == '0\n'
+    assert subprocess.check_output(pair, text=True) == 'Coffee: 0\nMint: Zürich / C-7\n'
     db = sqlite3.connect(path)
     rows = db.execute('SELECT warehouse, sku, label FROM bins ORDER BY warehouse, sku')
     assert rows.fetchall() == [

@@ -4,13 +4,7 @@ use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteLiveFailure;
 use Kin\IO\Stderr;
-
-#[Row]
-#[Record]
-final class BinLabel
-{
-    public ?String $label;
-}
+use App\Stock\BinLabel;
 
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();

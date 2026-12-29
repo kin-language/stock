@@ -1,0 +1,53 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+use App\Stock\BinLabel;
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$warehouse = $args[0] ?? '';
+$first = $args[1] ?? '';
+$second = $args[2] ?? '';
+if ($args->count() != 3 || $warehouse->isEmpty() || $first->isEmpty() || $second->isEmpty() || $first == $second) {
+    Stderr::write("Usage: bin-pair -- WAREHOUSE SKU OTHER_SKU\n");
+    return ExitStatus::Usage;
+}
+
+$report = Sqlite::readTransaction<String, String>('warehouse', fn ($tx) {
+    $text = '';
+    foreach ([$first, $second] as $sku) {
+        $row = $tx->one<BinLabel>(
+            'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
+            [$warehouse, $sku],
+        )?;
+        ?String $label = match ($row) {
+            Some($bin) => $bin->label ?? 'Unassigned',
+            None => null,
+        };
+        if ($label == null) { return Err(ReadTransactionFailure::Aborted("No bin assignment for {$sku}\n")); }
+        $text = $text . "{$sku}: {$label}\n";
+    }
+    return Ok($text);
+});
+
+($ok, $message) = match ($report) {
+    Ok($text) => (true, $text),
+    Err(ReadTransactionFailure::Aborted($reason)) => (false, $reason),
+    Err(ReadTransactionFailure::Busy) => (false, "Bin database is busy\n"),
+    Err(ReadTransactionFailure::TooManyStatements) => (false, "Too many bin queries\n"),
+    Err(ReadTransactionFailure::Read($error)) => (false, match ($error) {
+        SqliteFailure::TooManyRows => "Multiple assignments for one SKU\n",
+        SqliteFailure::Decode => "Invalid bin label\n",
+        SqliteFailure::Query => "Could not query bin assignments\n",
+        SqliteFailure::TooLarge => "Bin assignments too large\n",
+        SqliteFailure::Io => "Bin storage unavailable\n",
+    }),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;

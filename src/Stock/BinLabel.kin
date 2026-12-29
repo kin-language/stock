@@ -1,0 +1,8 @@
+namespace App\Stock;
+
+#[Row]
+#[Record]
+final class BinLabel
+{
+    public ?String $label;
+}
