@@ -58,6 +58,8 @@ The index uses `path('stock.health')` and `url('stock.reorder', ...)` to generat
 
 Before listening, the server replays the ledger once, sorts the low-stock rows and validates its routes. A duplicate price SKU or invalid route table stops startup with status 1.
 
+With `maxConnections: 4`, the server can answer a balance lookup while three other clients are still connecting or sending requests. Handlers run one at a time. For example, if two tabs in the same session submit Coffee after reviewing Cocoa, the first complete submission advances to Mint. The later one gets 409 without advancing again.
+
 `Server::serveHttps` takes the read-only `Inventory` as `state:`. `dispatchSessionWith<ReorderReview, Inventory>` shares the same balances and ordered rows across requests while each browser keeps its own review progress. All GET routes also accept HEAD. The session listener adds `Cache-Control: no-store`.
 
 Other local processes can reach this development server, so use synthetic data only. When finished, stop it with Ctrl+C in the first terminal and run `rm -f "$tls/stock.key" "$tls/stock.pem" && rmdir "$tls"` there.
