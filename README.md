@@ -250,6 +250,8 @@ Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths s
 
 [bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. The SQLite commands need Blood’s `bsqlite` package. Run `blood pkg add bsqlite --caps Clock,Fs,Stdio --dry-run` from the Kin compiler directory to populate the SDK cache, then return here.
 
+Both `bins-sqlite` and `live-bin` use `Query::table('bins')`. Kin checks their filters, ordering and row fields against `database/migrations/warehouse` at compile time. The snapshot command now uses `--allow-sqlite-read=warehouse=PATH` instead of `--allow-sqlite-read=bins=PATH`. It still needs only snapshot access.
+
 ### Prepare a disposable warehouse
 
 Run from the Stock project root on Linux. `kin migrate plan warehouse` shows the [warehouse migrations](database/migrations/warehouse) without opening a database. The first creates `bins` and an index on warehouse and SKU. The second creates the `bin_moves` audit table.
@@ -277,7 +279,7 @@ kin migrate plan warehouse
     # applied 3 unique_bin_assignment
     # applied 4 add_move_reason
     chmod 400 "$dir/bins.db"
-    ./build/bins-sqlite --allow-sqlite-read=bins="$dir/bins.db"
+    ./build/bins-sqlite --allow-sqlite-read=warehouse="$dir/bins.db"
 )
 ```
 

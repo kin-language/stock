@@ -1,4 +1,5 @@
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\IO\Stderr;
@@ -17,9 +18,9 @@ final class BinAssignment
 
 #[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
 ($rows, $problem) = match (Sqlite::all<BinAssignment>(
-    'bins',
-    'SELECT sku, label FROM bins WHERE warehouse = ? ORDER BY sku',
-    ['Zürich'], maxRows: 1000,
+    'warehouse',
+    Query::table('bins')->where('warehouse', 'Zürich')->orderBy('sku'),
+    maxRows: 1000,
 )) {
     Ok($assignments) => ($assignments, ''),
     Err(SqliteFailure::TooManyRows) => ([], "More than 1000 bin assignments\n"),

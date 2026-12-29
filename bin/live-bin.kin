@@ -1,5 +1,6 @@
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteLiveFailure;
@@ -17,8 +18,7 @@ if ($args->count() != 2 || $warehouse->isEmpty() || $sku->isEmpty()) {
 
 ($ok, $message) = match (Sqlite::liveOne<BinLabel>(
     'warehouse',
-    'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
-    [$warehouse, $sku],
+    Query::table('bins')->where('warehouse', $warehouse)->where('sku', $sku),
 )) {
     Ok($row) => match ($row) {
         Some($bin) => (true, $bin->label ?? 'Unassigned'),
