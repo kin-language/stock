@@ -26,6 +26,7 @@ use function App\Stock\stockRows;
 enum Action {
     case Index; case Health; case Summary; case Reorder; case BalanceQuery; case BalanceBody;
     case ShowThresholds; case ClearThresholds; case Review; case Advance; case Restart; case EndReview;
+    case ReviewPage; case SubmitReview;
 }
 
 #[Json] #[Record] final class BalanceLookup {
@@ -163,9 +164,11 @@ function respond(Request $request, Router<Action> $router, Action $action, Sessi
             Err($error) => Response::empty(400),
         }),
         Action::BalanceBody => keep(balanceBody($request)),
-        Action::Review => review($action, $session),
-        Action::Advance => review($action, $session),
-        Action::Restart => review($action, $session),
+        Action::Review => review($action, $session, $request),
+        Action::ReviewPage => review($action, $session, $request),
+        Action::SubmitReview => review($action, $session, $request),
+        Action::Advance => review($action, $session, $request),
+        Action::Restart => review($action, $session, $request),
         Action::EndReview => Ok(SessionReply::Destroy(Response::empty()?)),
     };
 }
@@ -175,12 +178,45 @@ function reviewAt(List<String> $skus, Int $reviewed): ReorderReview {
     return new ReorderReview($reviewed, $next);
 }
 
-function review(Action $action, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
+function reviewPage(Session<ReorderReview> $session, ReorderReview $review, Int $total): Result<HtmlDocument, HtmlFailure> {
+    $sku = $review->nextSku;
+    $advance = match ($sku) {
+        String $name => Html::view('stock.review', sku: $name, csrf: $session->csrf()),
+        null => Html::render('<p>All low-stock products reviewed.</p>'),
+    }?;
+    $reset = match ($review->reviewed > 0) {
+        true => Html::render('<form method="post">{{ csrf }}<input type="hidden" name="reset" value="yes"><button type="submit">Reset review</button></form>', csrf: $session->csrf()),
+        false => Html::render(''),
+    }?;
+    $content = Html::render('<p>Reviewed {{ count }} of {{ total }}</p>{{ advance }}{{ reset }}',
+        count: $review->reviewed, total: $total, advance: $advance, reset: $reset)?;
+    $title = 'Reorder review';
+    $body = Html::view('layouts.app', title: $title, content: $content)?;
+    return Html::document(title: $title, lang: 'en', body: $body);
+}
+
+function review(Action $action, Session<ReorderReview> $session, Request $request): Result<SessionReply<ReorderReview>, HttpFailure> {
     $ledger = loadLedger();
     if ($ledger == null) { return keep(Response::empty(500)); }
     ($skus, $available) = stockLists($ledger);
     $start = reviewAt($skus, 0);
     $review = $session->value() ?? $start;
+    if ($action == Action::ReviewPage) {
+        return match (reviewPage($session, $review, $skus->count())) {
+            Ok($page) => keep(Response::html($page)),
+            Err($error) => keep(Response::empty(500)),
+        };
+    }
+    if ($action == Action::SubmitReview) {
+        ?Query $fields = match ($request->form()) { Ok($form) => $form, Err($error) => null };
+        if ($fields == null || $fields->fields()->count() != 1) { return keep(Response::empty(400)); }
+        $redirect = Response::redirect($request, $request->url->withoutQuery())?;
+        if ($fields->encodeForm() == 'reset=yes') { return Ok(SessionReply::Destroy($redirect)); }
+        ?String $sku = match ($fields->all('sku')[0]) { Some($field) => $field->value, None => null };
+        if ($sku == null) { return keep(Response::empty(400)); }
+        if ($sku != $review->nextSku) { return keep(Response::text('Review changed. Reload the review page.', status: 409)); }
+        return Ok(SessionReply::Save($redirect, reviewAt($skus, $review->reviewed + 1)));
+    }
     if ($action == Action::Restart) {
         return Ok(SessionReply::Rotate(Response::json($start)?, $start));
     }
@@ -205,6 +241,8 @@ return match (Router::create([
     new Route(Method::Put, '/preferences/reorder-at', Action::ShowThresholds),
     new Route(Method::Delete, '/preferences/reorder-at', Action::ClearThresholds),
     new Route(Method::Get, '/reorder', Action::Reorder, name: 'stock.reorder'),
+    new Route(Method::Get, '/review', Action::ReviewPage),
+    new Route(Method::Post, '/review', Action::SubmitReview),
     new Route(Method::Get, '/reorder/review', Action::Review),
     new Route(Method::Patch, '/reorder/review', Action::Advance),
     new Route(Method::Put, '/reorder/review', Action::Restart),
