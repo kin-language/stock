@@ -1,11 +1,12 @@
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteWriteFailure;
 use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
-use App\Stock\Bin;
+use App\Stock\BinLabel;
 
 enum SwapError { case UnexpectedAssignment; }
 
@@ -36,12 +37,13 @@ $result = Sqlite::transaction<Int, SwapError>(
         )?;
         if ($b != 1) { return Err(TransactionFailure::Aborted(SwapError::UnexpectedAssignment)); }
         foreach ([$first => $secondLabel, $second => $firstLabel] as $sku => $expected) {
-            $row = $tx->one<Bin>(
-                'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
-                [$warehouse, $sku],
+            $row = $tx->one<BinLabel>(
+                Query::table('bins')->where('warehouse', $warehouse)->where('sku', $sku),
             )?;
-            $matches = match ($row) { Some($bin) => $bin->label == $expected, None => false };
-            if (!$matches) { return Err(TransactionFailure::Aborted(SwapError::UnexpectedAssignment)); }
+            ?String $label = match ($row) { Some($bin) => $bin->label, None => null };
+            if ($label == null || $label != $expected) {
+                return Err(TransactionFailure::Aborted(SwapError::UnexpectedAssignment));
+            }
         }
         return Ok($a + $b);
     },

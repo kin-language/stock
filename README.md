@@ -250,7 +250,7 @@ Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths s
 
 [bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. The SQLite commands need Blood’s `bsqlite` package. Run `blood pkg add bsqlite --caps Clock,Fs,Stdio --dry-run` from the Kin compiler directory to populate the SDK cache, then return here.
 
-Both `bins-sqlite` and `live-bin` use `Query::table('bins')`. Kin checks their filters, ordering and row fields against `database/migrations/warehouse` at compile time. The snapshot command now uses `--allow-sqlite-read=warehouse=PATH` instead of `--allow-sqlite-read=bins=PATH`. It still needs only snapshot access.
+`bins-sqlite`, `live-bin`, `bin-pair` and `swap-bins` use `Query::table('bins')` for reads. Kin checks their filters, ordering and row fields against `database/migrations/warehouse` at compile time. The snapshot command now uses `--allow-sqlite-read=warehouse=PATH` instead of `--allow-sqlite-read=bins=PATH`. It still needs only snapshot access.
 
 ### Prepare a disposable warehouse
 
@@ -301,7 +301,7 @@ Run `./build/bin-pair --allow-sqlite-live-read=warehouse=PATH --allow-sqlite-rea
 
 [swap-bins](bin/swap-bins.kin) takes a warehouse and two SKU/label pairs. Both updates share one `Sqlite::transaction` with `maxChanges: 2`. Each must match exactly one row. If Mint’s label is stale, the transaction undoes Coffee’s update too.
 
-Before committing, `swap-bins` reads each pending label with `$tx->one<Bin>` using just the warehouse and SKU. A second assignment for the same SKU fails the read even if its label differs. A failed read or unexpected label rolls back both updates. Only the outer `Ok` confirms the swap.
+Before committing, `swap-bins` reads each pending label with `$tx->one<BinLabel>` using just the warehouse and SKU. The migration-checked reads see both literal SQL updates in the same transaction. A missing row, failed read or unexpected label rolls back both updates. Only the outer `Ok` confirms the swap.
 
 On Linux with `/proc/self/fd`, use the `bsqlite` setup above. This example creates a local database in write-ahead logging (WAL) mode, moves Zürich’s Coffee, then swaps its new label with Mint’s. Python removes the private directory and database on exit.
 

@@ -1,5 +1,6 @@
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
@@ -20,8 +21,7 @@ $report = Sqlite::readTransaction<String, String>('warehouse', fn ($tx) {
     $text = '';
     foreach ([$first, $second] as $sku) {
         $row = $tx->one<BinLabel>(
-            'SELECT label FROM bins WHERE warehouse = ? AND sku = ?',
-            [$warehouse, $sku],
+            Query::table('bins')->where('warehouse', $warehouse)->where('sku', $sku),
         )?;
         ?String $label = match ($row) {
             Some($bin) => $bin->label ?? 'Unassigned',
