@@ -349,6 +349,8 @@ A missing match, busy database or failed read or update exits with status 1. No 
 
 [bin-server](bin/bin-server.kin) is a separate stateless HTTP demo. Each `GET /bin?sku=Coffee` uses the request’s `SqliteReader` to read one committed Zürich assignment. The next request sees a newly committed move even on the same connection. `/health` returns 204 without querying SQLite.
 
+`GET /bin-pair?sku=Coffee&sku=Mint` reports both labels in request order. It runs one lookup per SKU inside `$db->readTransaction`, so a swap that commits between lookups cannot mix labels from different revisions. If either lookup fails, the server returns no partial report.
+
 Use synthetic data only. Other local processes can read these labels without signing in. With the `http` and `bsqlite` packages cached as above, run on Linux:
 
 ```sh
@@ -371,21 +373,23 @@ PY
     echo "db=$dir/bins.db"
     ./build/bin-server --allow-http-listen=127.0.0.1:8080 \
         --allow-sqlite-live-read=warehouse="$dir/bins.db" \
-        --allow-http-sqlite-read=warehouse@http://127.0.0.1:8080
+        --allow-http-sqlite-read=warehouse@http://127.0.0.1:8080 \
+        --allow-http-sqlite-read-scope=warehouse@http://127.0.0.1:8080
 )
 ```
 
-The last grant ties `warehouse` to the exact scheme, address and port. The server has no write grant. In a second terminal, paste the printed `db=...` line, then run:
+Both HTTP database grants must match the exact database name, scheme, address and port at startup. The CLI scope grant cannot replace the HTTP scope grant. The server has no write grant. In a second terminal, paste the printed `db=...` line, then run:
 
 ```sh
 curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin?sku=Coffee'
 # Zürich / B-12
 ./build/move-bin --allow-sqlite-write=warehouse="$db" -- Zürich Coffee 'Zürich / B-12' 'Zürich / C-7'
-curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin?sku=Coffee'
-# Zürich / C-7
+curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin-pair?sku=Coffee&sku=Mint'
+# Coffee: Zürich / C-7
+# Mint: 0
 ```
 
-Supply exactly one nonempty `sku` or the server returns 400. A missing assignment returns 404, a busy database returns 503 and other read failures return 500. Stop the server with Ctrl+C in the first terminal to remove the disposable database.
+Supply exactly one nonempty `sku` for `/bin` or two distinct nonempty `sku` values for `/bin-pair`. Invalid queries return 400. A missing assignment returns 404, a busy database returns 503 and other read failures return 500. Stop the server with Ctrl+C in the first terminal to remove the disposable database.
 
 ## Time a stock report
 
