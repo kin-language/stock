@@ -487,6 +487,15 @@ For the full audit history, run `./build/move-reviews "$live" -- Zürich history
 
 To keep each SKU’s moves together, run `./build/move-reviews "$live" -- Zürich history-by-sku`. It sorts SKUs in ascending UTF-8 byte order and shows the highest move ID first within each SKU. The cursor carries both the SKU and ID so a SKU can span several 100-row pages.
 
+Append `--backward` to either history command to start at the end:
+
+```sh
+./build/move-reviews "$live" -- Zürich history --backward
+./build/move-reviews "$live" -- Zürich history-by-sku --backward
+```
+
+The first request uses `before: null` to fetch the last 100 matches. Each subsequent request follows `previous` until it is null. Only the page sequence changes. For example, with IDs 1 through 105, `history --backward` prints 100 down to 1, then 105 down to 101. Each page keeps its declared sort order.
+
 Both history modes use the same warehouse filter and a fresh live read for each page. Concurrent changes can affect later pages. If a page fails, the command exits with status 1 and earlier pages may already have printed.
 
 For the backlog size alone, run `./build/move-reviews "$live" -- Zürich pending-count`. It prints `1` before the sample review and `0` after it. `Sqlite::liveScalar` counts the unmatched moves with `count()` and returns one integer even when more than 1,000 moves are pending.

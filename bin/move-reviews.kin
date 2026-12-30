@@ -1,8 +1,6 @@
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
-use Kin\Database\CompoundPage;
 use Kin\Database\Cursor;
-use Kin\Database\Page;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
@@ -45,50 +43,64 @@ $warehouse = $args[0] ?? '';
 $status = $args[1] ?? '';
 $history = $status == 'history' || $status == 'history-by-sku';
 $summary = $status == 'by-sku' || $status == 'repeat-unreviewed';
-if ($args->count() != 2 || $warehouse->isEmpty() ||
+$backward = $history && $args->count() == 3 && ($args[2] ?? '') == '--backward';
+if (($args->count() != 2 && !$backward) || $warehouse->isEmpty() ||
     (!$history && !$summary && $status != 'pending' && $status != 'reviewed' && $status != 'pending-count')) {
-    Stderr::write("Usage: move-reviews -- WAREHOUSE history|history-by-sku|pending|reviewed|pending-count|by-sku|repeat-unreviewed\n");
+    Stderr::write("Usage: move-reviews -- WAREHOUSE history|history-by-sku [--backward]\n");
+    Stderr::write("       move-reviews -- WAREHOUSE pending|reviewed|pending-count|by-sku|repeat-unreviewed\n");
     return ExitStatus::Usage;
 }
 
 if ($history) {
-    ?Int $after = null;
-    ?Cursor<String> $afterSku = null;
+    ?Int $idCursor = null;
+    ?Cursor<String> $skuCursor = null;
     while (true) {
-        List<MoveHistory> $items = [];
+        ?List<MoveHistory> $items = null;
         if ($status == 'history-by-sku') {
-            ?CompoundPage<MoveHistory, ?Cursor<String>> $page = match (Sqlite::livePage<MoveHistory>('warehouse',
-                Query::table('bin_moves')->where('warehouse', $warehouse)->orderBy('sku')->orderByDesc('id'),
-                size: 100, after: $afterSku,
-            )) {
-                Ok($batch) => $batch,
-                Err($error) => null,
+            (?List<MoveHistory>, ?Cursor<String>) $batch = match ($backward) {
+                true => match (Sqlite::livePage<MoveHistory>('warehouse',
+                    Query::table('bin_moves')->where('warehouse', $warehouse)->orderBy('sku')->orderByDesc('id'),
+                    size: 100, before: $skuCursor,
+                )) {
+                    Ok($page) => ($page->items, $page->previous),
+                    Err($error) => (null, null),
+                },
+                false => match (Sqlite::livePage<MoveHistory>('warehouse',
+                    Query::table('bin_moves')->where('warehouse', $warehouse)->orderBy('sku')->orderByDesc('id'),
+                    size: 100, after: $skuCursor,
+                )) {
+                    Ok($page) => ($page->items, $page->next),
+                    Err($error) => (null, null),
+                },
             };
-            if ($page == null) {
-                Stderr::write("Could not read move history\n");
-                return ExitStatus::Failure;
-            }
-            $items = $page->items;
-            $afterSku = $page->next;
+            ($items, $skuCursor) = $batch;
         } else {
-            ?Page<MoveHistory> $page = match (Sqlite::livePage<MoveHistory>('warehouse',
-                Query::table('bin_moves')->where('warehouse', $warehouse)->orderByDesc('id'),
-                size: 100, after: $after,
-            )) {
-                Ok($batch) => $batch,
-                Err($error) => null,
+            (?List<MoveHistory>, ?Int) $batch = match ($backward) {
+                true => match (Sqlite::livePage<MoveHistory>('warehouse',
+                    Query::table('bin_moves')->where('warehouse', $warehouse)->orderByDesc('id'),
+                    size: 100, before: $idCursor,
+                )) {
+                    Ok($page) => ($page->items, $page->previous),
+                    Err($error) => (null, null),
+                },
+                false => match (Sqlite::livePage<MoveHistory>('warehouse',
+                    Query::table('bin_moves')->where('warehouse', $warehouse)->orderByDesc('id'),
+                    size: 100, after: $idCursor,
+                )) {
+                    Ok($page) => ($page->items, $page->next),
+                    Err($error) => (null, null),
+                },
             };
-            if ($page == null) {
-                Stderr::write("Could not read move history\n");
-                return ExitStatus::Failure;
-            }
-            $items = $page->items;
-            $after = $page->next;
+            ($items, $idCursor) = $batch;
+        }
+        if ($items == null) {
+            Stderr::write("Could not read move history\n");
+            return ExitStatus::Failure;
         }
         foreach ($items as $move) {
             echo "{$move->id} {$move->sku}: {$move->old_label} -> {$move->new_label} ({$move->reason})\n";
         }
-        if ($after == null && $afterSku == null) { break; }
+        if ($idCursor == null && $skuCursor == null) { break; }
     }
     return ExitStatus::Success;
 }
