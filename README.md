@@ -716,7 +716,9 @@ The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row p
 
 [`Movement<T>`](src/Stock/Movement.kin) distinguishes receipts and sales with explicit quantities from `Movement::SellOut`. The journal supplies the type for that fieldless case. When it reaches Cocoa, the ledger sells exactly the units left at that point.
 
-[SkuRouter](src/Stock/SkuRouter.kin) sends Coffee to an importer with a five-unit reserve. The standard importer uses one case. Both implement [`RowHandler<String | Decimal>`](src/Stock/RowHandler.kin), so Kin infers `SkuRouter<String | Decimal>` from the constructor arguments.
+The [demo](bin/stock.kin) binds `ReorderPolicy` to [CaseReserve](src/Stock/CaseReserve.kin) with `#[Provide(ReorderPolicy::class, CaseReserve::class)]`. Kin supplies the trailing `#[Inject]` argument to `demoReport`, which passes the policy to `demoLedger`. The [HTTPS server](bin/stock-server.kin) calls `demoLedger` directly at startup, so it builds the inventory once rather than on every request.
+
+[SkuRouter](src/Stock/SkuRouter.kin) uses that one-case reserve for the standard importer. Coffee keeps an explicit five-unit override. Both importers implement [`RowHandler<String | Decimal>`](src/Stock/RowHandler.kin), so Kin infers `SkuRouter<String | Decimal>` from the constructor arguments.
 
 `PriceImporter::forPolicy` converts each reserve into a unit threshold once. The private constructor keeps callers from bypassing the policy. [Stock](src/Stock/Stock.kin) matches `true` and `false` on the balance comparison: Coffee at five units is `LOW`, while Ginger at four is above its three-unit threshold and stays `OK`.
 

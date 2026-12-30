@@ -10,7 +10,9 @@ use Kin\Http\Response;
 use Kin\Http\Url;
 use Kin\Http\UrlFailure;
 use Kin\IO\Stderr;
+use App\Stock\CaseReserve;
 use App\Stock\Ledger;
+use App\Stock\ReorderPolicy;
 use function App\Stock\demoLedger;
 use function App\Stock\stockLists;
 
@@ -35,6 +37,7 @@ function preview(Url $link, String $body): Result<String, HttpFailure>
     return Ok($text . 'Content-Type: ' . ($type ?? '') . "\n\n");
 }
 
+#[Provide(ReorderPolicy::class, CaseReserve::class)]
 #[Effects(Effect::Args, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $warehouse = $args[0] ?? '';

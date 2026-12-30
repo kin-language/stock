@@ -17,7 +17,9 @@ use Kin\Http\ServerFailure;
 use Kin\Http\Session;
 use Kin\Http\SessionReply;
 use Kin\Http\Url;
+use App\Stock\CaseReserve;
 use App\Stock\Ledger;
+use App\Stock\ReorderPolicy;
 use App\Stock\SkuRow;
 use App\Stock\Stock;
 use function App\Stock\demoLedger;
@@ -240,6 +242,7 @@ function handle(Request $request, Router<Action> $table, Inventory $inventory, S
         fn ($req, $hit, $snapshot) => respond($req, $table, $hit->action, $snapshot, $session), middleware: []);
 }
 
+#[Provide(ReorderPolicy::class, CaseReserve::class)]
 #[Effects(Effect::HttpsListen, Effect::Session)]
 ?Ledger $ledger = match (demoLedger(caseSize: 3)) {
     Ok($book) => $book,

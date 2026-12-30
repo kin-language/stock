@@ -1,6 +1,9 @@
+use App\Stock\CaseReserve;
+use App\Stock\ReorderPolicy;
 use function App\Stock\demoReport;
 
 // Omitted SKUs use the main bin. Null clears the assignment.
+#[Provide(ReorderPolicy::class, CaseReserve::class)]
 #[Effects(Effect::Stdout)]
-($ok, $message) = demoReport('{"Coffee":{"label":"Zürich / B-12"},"Cocoa":null,"Mint":{"label":"0"}}');
+($ok, $message) = demoReport('{"Coffee":{"label":"Zürich / B-12"},"Cocoa":null,"Mint":{"label":"0"}}', defaultBin: 'Main');
 echo $message;
