@@ -482,7 +482,9 @@ The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. Th
 
 For the full audit history, run `./build/move-reviews "$live" -- Zürich history`. The sample prints `1 Coffee: Zürich / B-12 -> Zürich / C-7 (unspecified)`. This report includes reviewed and pending moves, highest ID first. It reads 100 moves at a time with `Sqlite::livePage`, starting with a null cursor and following `next` until it is null, even on a full final page.
 
-Each page uses the same warehouse filter and a fresh live read. Concurrent changes can affect later pages. If a page fails, the command exits with status 1 and earlier pages may already have printed.
+To keep each SKU’s moves together, run `./build/move-reviews "$live" -- Zürich history-by-sku`. It sorts SKUs in ascending UTF-8 byte order and shows the highest move ID first within each SKU. The cursor carries both the SKU and ID so a SKU can span several 100-row pages.
+
+Both history modes use the same warehouse filter and a fresh live read for each page. Concurrent changes can affect later pages. If a page fails, the command exits with status 1 and earlier pages may already have printed.
 
 For the backlog size alone, run `./build/move-reviews "$live" -- Zürich pending-count`. It prints `1` before the sample review and `0` after it. `Sqlite::liveScalar` counts the unmatched moves with `count()` and returns one integer even when more than 1,000 moves are pending.
 
