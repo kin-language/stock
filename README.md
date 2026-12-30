@@ -299,9 +299,9 @@ Run `./build/bin-pair --allow-sqlite-live-read=warehouse=PATH --allow-sqlite-rea
 
 [move-bin](bin/move-bin.kin) takes a warehouse, SKU, current label and new label. Kin checks the three `where` filters and `update(label: $to)` against the warehouse migrations at compile time. The command binds all four values in one `UPDATE`. If the stored label no longer matches, the command leaves it alone. `maxChanges: 1` includes foreign-key cascades. If a second row would change, Kin rolls back the entire move.
 
-[swap-bins](bin/swap-bins.kin) takes a warehouse and two SKU/label pairs. Both updates share one `Sqlite::transaction` with `maxChanges: 2`. Each must match exactly one row. If Mint’s label is stale, the transaction undoes Coffee’s update too.
+[swap-bins](bin/swap-bins.kin) takes a warehouse and two SKU/label pairs. Each `$tx->execute` takes a typed `Query::table('bins')` update that must match exactly one row. The two updates share a single `maxChanges: 2` limit on `Sqlite::transaction`. If Mint’s label is stale, the transaction undoes Coffee’s update too.
 
-Before committing, `swap-bins` reads each pending label with `$tx->one<BinLabel>` using just the warehouse and SKU. The migration-checked reads see both literal SQL updates in the same transaction. A missing row, failed read or unexpected label rolls back both updates. Only the outer `Ok` confirms the swap.
+Before committing, `swap-bins` reads each pending label with `$tx->one<BinLabel>` using just the warehouse and SKU. Kin checks both updates and the read against the warehouse migrations. A missing row, failed read or unexpected label rolls back both updates. Only the outer `Ok` confirms the swap.
 
 On Linux with `/proc/self/fd`, use the `bsqlite` setup above. This example creates a local database in write-ahead logging (WAL) mode, moves Zürich’s Coffee, then swaps its new label with Mint’s. Python removes the private directory and database on exit.
 
