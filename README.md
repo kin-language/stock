@@ -512,6 +512,49 @@ Run `./build/move-reviews "$live" -- Zürich repeat-unreviewed` to find SKUs mov
 
 Stop the reader with Ctrl+C to remove the disposable database.
 
+## Follow signed move links over HTTPS
+
+[signed-moves](bin/signed-moves.kin) serves `GET /moves-by-sku` on a separate loopback listener. It returns ten Zürich moves at a time, ordered by SKU ascending and ID descending. Each `links.next` or `links.previous` URL carries a signed SKU and ID. The signature binds the position to `moves.by-sku`, the direction, the `sku.asc.id.desc.v1` ordering and the route’s warehouse. Edited, unsigned or wrong-direction tokens return 400.
+
+**Signatures do not hide values or authorize reads.** This demo has no login. Both queries restrict reads to Zürich independently of the cursor. Use synthetic data only. Links have no expiry, but restarting this example generates a new key and invalidates old links.
+
+With the same SDK packages and experimental TLS requirements as above, run this in a separate terminal. It creates a disposable warehouse with 23 sample moves, a temporary TLS identity and a signing key that stays in the server environment.
+
+```sh
+kin permissions bin/signed-moves.kin
+kin build bin/signed-moves.kin
+(
+    set -e
+    dir=$(mktemp -d /dev/shm/stock-feed.XXXXXXXX)
+    trap 'rm -rf "$dir"' EXIT
+    python3 examples/warehouse.py "$dir/bins.db"
+    python3 - "$dir/bins.db" <<'PY'
+import sqlite3, sys
+
+db = sqlite3.connect(sys.argv[1])
+db.executemany('INSERT INTO bin_moves (warehouse, sku, old_label, new_label) VALUES (?, ?, ?, ?)',
+               [('Zürich', 'Coffee' if i < 13 else 'Tea', str(i), str(i + 1)) for i in range(23)])
+db.commit()
+db.close()
+PY
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+        -x509 -days 1 -subj /CN=stock -addext subjectAltName=IP:127.0.0.1 \
+        -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=serverAuth \
+        -keyout "$dir/stock.key" -out "$dir/stock.pem"
+    chmod 600 "$dir/stock.key"
+    echo "cert=$dir/stock.pem"
+    STOCK_CURSOR_KEY="$(openssl rand -hex 32)" ./build/signed-moves \
+        --allow-https-listen=stock@127.0.0.1:8445 \
+        --allow-tls-chain=stock="$dir/stock.pem" --allow-tls-key=stock="$dir/stock.key" \
+        --allow-sqlite-live-read=warehouse="$dir/bins.db" \
+        --allow-http-sqlite-read=warehouse@https://127.0.0.1:8445 \
+        --allow-http-cursor-sign=STOCK_CURSOR_KEY@https://127.0.0.1:8445/moves.by-sku \
+        --allow-http-cursor-verify=STOCK_CURSOR_KEY@https://127.0.0.1:8445/moves.by-sku
+)
+```
+
+Paste the printed `cert=...` line in another terminal and run `curl --noproxy '*' --cacert "$cert" --http1.1 -fsS https://127.0.0.1:8445/moves-by-sku`. Replace `/moves-by-sku` with the returned relative links to visit pages of 10, 10 and 3 moves. Stop the server with Ctrl+C to remove the fixture and TLS files.
+
 ## Time a stock report
 
 [bins-timed](bin/bins-timed.kin) appends the UTC completion timestamp and elapsed microseconds to the same report:

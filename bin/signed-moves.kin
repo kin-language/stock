@@ -1,0 +1,111 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Cursor;
+use Kin\Database\CursorRoute;
+use Kin\Database\Direction;
+use Kin\Database\Query;
+use Kin\Database\RequestReadFailure;
+use Kin\Database\SignedCursor;
+use Kin\Database\SqliteReader;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
+use Kin\Http\Query as HttpQuery;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Route;
+use Kin\Http\RouteMatch;
+use Kin\Http\Router;
+use Kin\Http\Server;
+
+#[Json] #[Row] #[Record] final class Move {
+    public Int $id;
+    public String $sku;
+}
+
+#[Json] #[Record] final class MoveFeed {
+    public List<Move> $items;
+    public Map<String, String> $links;
+}
+
+#[Effects(Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead)]
+function moves(Request $request, RouteMatch<String> $hit, SignedCursor $cursors, SqliteReader $db): Result<Response, HttpFailure> {
+    ?HttpQuery $query = match ($request->query()) { Ok($value) => $value, Err($error) => null };
+    if ($query == null || $query->fields()->count() > 1) { return Response::empty(400); }
+
+    $warehouse = $hit->action;
+    $scope = [$warehouse];
+    ?Cursor<String> $anchor = null;
+    $backward = false;
+    foreach ($query->fields() as $field) {
+        if ($field->name != 'before' && $field->name != 'after') { return Response::empty(400); }
+        $backward = $field->name == 'before';
+        $direction = match ($backward) { true => Direction::Before, false => Direction::After };
+        $anchor = match ($cursors->verifyString($field->value ?? '', direction: $direction,
+            purpose: 'sku.asc.id.desc.v1', scope: $scope)) {
+            Ok($position) => $position,
+            Err($error) => null,
+        };
+        if ($anchor == null) { return Response::empty(400); }
+    }
+
+    // The route chooses the warehouse. A verified cursor only sets the position.
+    (List<Move>, ?Cursor<String>, Int) $result = match ($backward) {
+        true => match ($db->livePage<Move>(
+            Query::table('bin_moves')->where('warehouse', $warehouse)->orderBy('sku')->orderByDesc('id'),
+            size: 10, before: $anchor,
+        )) {
+            Ok($page) => ($page->items, $page->previous, 200),
+            Err(RequestReadFailure::Busy) => ([], null, 503),
+            Err($error) => ([], null, 500),
+        },
+        false => match ($db->livePage<Move>(
+            Query::table('bin_moves')->where('warehouse', $warehouse)->orderBy('sku')->orderByDesc('id'),
+            size: 10, after: $anchor,
+        )) {
+            Ok($page) => ($page->items, $page->next, 200),
+            Err(RequestReadFailure::Busy) => ([], null, 503),
+            Err($error) => ([], null, 500),
+        },
+    };
+    ($items, $more, $status) = $result;
+    if ($status != 200) { return Response::empty($status); }
+
+    ?Cursor<String> $previous = match ($backward) {
+        true => $more,
+        false => match ($items->first()) { Some($row) => new Cursor($row->sku, $row->id), None => null },
+    };
+    ?Cursor<String> $next = match ($backward) {
+        true => match ($items->last()) { Some($row) => new Cursor($row->sku, $row->id), None => null },
+        false => $more,
+    };
+    MutableMap<String, String> $links = [];
+    if ($anchor != null && $previous != null) {
+        ?String $token = match ($cursors->sign($previous, direction: Direction::Before,
+            purpose: 'sku.asc.id.desc.v1', scope: $scope)) { Ok($value) => $value, Err($error) => null };
+        if ($token == null) { return Response::empty(500); }
+        $links['previous'] = '/moves-by-sku?before=' . $token;
+    }
+    if ($next != null) {
+        ?String $token = match ($cursors->sign($next, direction: Direction::After,
+            purpose: 'sku.asc.id.desc.v1', scope: $scope)) { Ok($value) => $value, Err($error) => null };
+        if ($token == null) { return Response::empty(500); }
+        $links['next'] = '/moves-by-sku?after=' . $token;
+    }
+    return Response::json(new MoveFeed($items, $links->freeze()));
+}
+
+#[Effects(Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead)]
+function handle(Request $request, Router<String> $router, CursorRoute $route, SqliteReader $db): Result<Response, HttpFailure> {
+    return $router->dispatchCursor($request, $route, $db, moves(...), middleware: []);
+}
+
+#[Effects(Effect::HttpsListen, Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead, Effect::HttpSqliteRead)]
+return match (Router::create([new Route(Method::Get, '/moves-by-sku', 'Zürich', name: 'moves.by-sku')])) {
+    Err($error) => ExitStatus::Failure,
+    Ok($router) => match (Server::serveHttps(handle(...), router: $router, database: 'warehouse',
+        cursorKey: 'STOCK_CURSOR_KEY', cursorRoute: 'moves.by-sku', listen: '127.0.0.1:8445', identity: 'stock',
+        maxConnections: 4, maxHandlers: 2, maxBodyBytes: 1024, handshakeTimeoutMs: 3000,
+        readTimeoutMs: 5000, writeTimeoutMs: 5000, drainTimeoutMs: 2000)) {
+        Ok($served) => ExitStatus::Success,
+        Err($error) => ExitStatus::Failure,
+    },
+};
