@@ -1,5 +1,6 @@
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Database\Page;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
@@ -18,6 +19,17 @@ final class MoveSummary
 
 #[Row]
 #[Record]
+final class MoveHistory
+{
+    public Int $id;
+    public String $sku;
+    public String $old_label;
+    public String $new_label;
+    public String $reason;
+}
+
+#[Row]
+#[Record]
 final class SkuReviews
 {
     public String $sku;
@@ -31,9 +43,32 @@ $warehouse = $args[0] ?? '';
 $status = $args[1] ?? '';
 $summary = $status == 'by-sku' || $status == 'repeat-unreviewed';
 if ($args->count() != 2 || $warehouse->isEmpty() ||
-    ($status != 'pending' && $status != 'reviewed' && $status != 'pending-count' && !$summary)) {
-    Stderr::write("Usage: move-reviews -- WAREHOUSE pending|reviewed|pending-count|by-sku|repeat-unreviewed\n");
+    ($status != 'history' && $status != 'pending' && $status != 'reviewed' && $status != 'pending-count' && !$summary)) {
+    Stderr::write("Usage: move-reviews -- WAREHOUSE history|pending|reviewed|pending-count|by-sku|repeat-unreviewed\n");
     return ExitStatus::Usage;
+}
+
+if ($status == 'history') {
+    ?Int $after = null;
+    while (true) {
+        ?Page<MoveHistory> $page = match (Sqlite::livePage<MoveHistory>('warehouse',
+            Query::table('bin_moves')->where('warehouse', $warehouse)->orderByDesc('id'),
+            size: 100, after: $after,
+        )) {
+            Ok($batch) => $batch,
+            Err($error) => null,
+        };
+        if ($page == null) {
+            Stderr::write("Could not read move history\n");
+            return ExitStatus::Failure;
+        }
+        foreach ($page->items as $move) {
+            echo "{$move->id} {$move->sku}: {$move->old_label} -> {$move->new_label} ({$move->reason})\n";
+        }
+        $after = $page->next;
+        if ($after == null) { break; }
+    }
+    return ExitStatus::Success;
 }
 
 if ($summary) {

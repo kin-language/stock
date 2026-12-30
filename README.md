@@ -480,6 +480,10 @@ PY
 
 The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. The middle report is empty. [move-reviews](bin/move-reviews.kin) uses `leftJoin` and `whereNull` to find moves without reviews and `join` to find reviewed moves. Each report needs only live-read access and lists up to 1,000 matching moves in ID order. More matches fail the report without printing partial results.
 
+For the full audit history, run `./build/move-reviews "$live" -- Zürich history`. The sample prints `1 Coffee: Zürich / B-12 -> Zürich / C-7 (unspecified)`. This report includes reviewed and pending moves, highest ID first. It reads 100 moves at a time with `Sqlite::livePage`, starting with a null cursor and following `next` until it is null, even on a full final page.
+
+Each page uses the same warehouse filter and a fresh live read. Concurrent changes can affect later pages. If a page fails, the command exits with status 1 and earlier pages may already have printed.
+
 For the backlog size alone, run `./build/move-reviews "$live" -- Zürich pending-count`. It prints `1` before the sample review and `0` after it. `Sqlite::liveScalar` counts the unmatched moves with `count()` and returns one integer even when more than 1,000 moves are pending.
 
 To see which SKUs move most often, run `./build/move-reviews "$live" -- Zürich by-sku`. After the sample review it prints `Coffee: 1 total, 1 reviewed, 0 pending`. The report sorts by total moves descending, then by SKU ascending for ties.
