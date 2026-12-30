@@ -5,8 +5,10 @@ use Kin\Database\SqliteFailure;
 use Kin\IO\Stderr;
 use App\Stock\Bin;
 use App\Stock\CaseReserve;
+use App\Stock\CoffeePricing;
 use App\Stock\Ledger;
 use App\Stock\ReorderPolicy;
+use App\Stock\UnitReserve;
 use function App\Stock\demoLedger;
 use function App\Stock\stockReport;
 
@@ -19,6 +21,7 @@ final class BinAssignment
 }
 
 #[Provide(ReorderPolicy::class, CaseReserve::class)]
+#[Provide(ReorderPolicy::class, UnitReserve::class, when: CoffeePricing::class)]
 #[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
 ($rows, $problem) = match (Sqlite::all<BinAssignment>(
     'warehouse',

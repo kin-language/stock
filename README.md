@@ -716,9 +716,16 @@ The journal holds `SkuRow<Movement<Int>>`, so the compiler rejects a price row p
 
 [`Movement<T>`](src/Stock/Movement.kin) distinguishes receipts and sales with explicit quantities from `Movement::SellOut`. The journal supplies the type for that fieldless case. When it reaches Cocoa, the ledger sells exactly the units left at that point.
 
-The [demo](bin/stock.kin) binds `ReorderPolicy` to [CaseReserve](src/Stock/CaseReserve.kin) with `#[Provide(ReorderPolicy::class, CaseReserve::class)]`. Kin supplies the trailing `#[Inject]` argument to `demoReport`, which passes the policy to `demoLedger`. The [HTTPS server](bin/stock-server.kin) calls `demoLedger` directly at startup, so it builds the inventory once rather than on every request.
+The [demo](bin/stock.kin) sets a one-case reserve by default and a five-unit reserve for Coffee:
 
-[SkuRouter](src/Stock/SkuRouter.kin) uses that one-case reserve for the standard importer. Coffee keeps an explicit five-unit override. Both importers implement [`RowHandler<String | Decimal>`](src/Stock/RowHandler.kin), so Kin infers `SkuRouter<String | Decimal>` from the constructor arguments.
+```php
+#[Provide(ReorderPolicy::class, CaseReserve::class)]
+#[Provide(ReorderPolicy::class, UnitReserve::class, when: CoffeePricing::class)]
+```
+
+Kin injects [CaseReserve](src/Stock/CaseReserve.kin) into `demoReport`’s `ReorderPolicy` parameter. Only the [CoffeePricing](src/Stock/CoffeePricing.kin) constructor gets [UnitReserve](src/Stock/UnitReserve.kin). Remove the `when:` line and rebuild: Coffee now uses the three-unit case threshold, so its five units put it above reserve. The [HTTPS server](bin/stock-server.kin) resolves both dependencies once at startup.
+
+[SkuRouter](src/Stock/SkuRouter.kin) sends only Coffee to the override importer. Both importers implement [`RowHandler<String | Decimal>`](src/Stock/RowHandler.kin), so Kin infers `SkuRouter<String | Decimal>` from the constructor arguments.
 
 `PriceImporter::forPolicy` converts each reserve into a unit threshold once. The private constructor keeps callers from bypassing the policy. [Stock](src/Stock/Stock.kin) matches `true` and `false` on the balance comparison: Coffee at five units is `LOW`, while Ginger at four is above its three-unit threshold and stays `OK`.
 

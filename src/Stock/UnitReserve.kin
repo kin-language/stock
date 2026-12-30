@@ -1,9 +1,8 @@
 namespace App\Stock;
 
-#[Record]
 final class UnitReserve implements ReorderPolicy
 {
-    public Int $units;
+    public function __construct(private readonly Int $units = 5) {}
 
     public function threshold(Int $caseSize): Int
     {

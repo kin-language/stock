@@ -11,8 +11,10 @@ use Kin\Http\Url;
 use Kin\Http\UrlFailure;
 use Kin\IO\Stderr;
 use App\Stock\CaseReserve;
+use App\Stock\CoffeePricing;
 use App\Stock\Ledger;
 use App\Stock\ReorderPolicy;
+use App\Stock\UnitReserve;
 use function App\Stock\demoLedger;
 use function App\Stock\stockLists;
 
@@ -38,6 +40,7 @@ function preview(Url $link, String $body): Result<String, HttpFailure>
 }
 
 #[Provide(ReorderPolicy::class, CaseReserve::class)]
+#[Provide(ReorderPolicy::class, UnitReserve::class, when: CoffeePricing::class)]
 #[Effects(Effect::Args, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $warehouse = $args[0] ?? '';

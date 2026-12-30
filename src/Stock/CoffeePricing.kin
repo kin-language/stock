@@ -1,0 +1,15 @@
+namespace App\Stock;
+
+final class CoffeePricing
+{
+    public function __construct(private readonly ReorderPolicy $reserve) {}
+
+    public function router(ReorderPolicy $standard, Int $caseSize): SkuRouter<String | Decimal>
+    {
+        return new SkuRouter(
+            standard: PriceImporter::forPolicy(policy: $standard, caseSize: $caseSize),
+            sku: 'Coffee',
+            override: PriceImporter::forPolicy(policy: $this->reserve, caseSize: $caseSize)
+        );
+    }
+}

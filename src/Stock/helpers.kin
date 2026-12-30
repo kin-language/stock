@@ -29,7 +29,7 @@ function writeProblem(Result<Int, WriteFailure> $result): String
 function binReport(Result<String, IoFailure> $input, String $defaultBin = 'Main'): (Bool, String)
 {
     return match ($input) {
-        Ok($text) => demoReport($text, $defaultBin, new CaseReserve()),
+        Ok($text) => demoReport($text, $defaultBin, new CaseReserve(), new CoffeePricing(new UnitReserve())),
         Err(IoFailure::TooLarge) => (false, "Bin input exceeds 65536 bytes\n"),
         Err(IoFailure::InvalidUtf8) => (false, "Bin input must be UTF-8\n"),
         Err($error) => (false, "Cannot read bin assignments\n"),
@@ -37,7 +37,7 @@ function binReport(Result<String, IoFailure> $input, String $defaultBin = 'Main'
 }
 
 #[Pure]
-function demoLedger(Int $caseSize, #[Inject] ReorderPolicy $standard): Result<Ledger, IndexFailure>
+function demoLedger(Int $caseSize, #[Inject] ReorderPolicy $standard, #[Inject] CoffeePricing $coffee): Result<Ledger, IndexFailure>
 {
     // Chai's malformed price leaves it out of the catalog.
     readonly $prices = [
@@ -49,11 +49,7 @@ function demoLedger(Int $caseSize, #[Inject] ReorderPolicy $standard): Result<Le
         price('Ginger', '1.25 CHF')
     ];
 
-    readonly $importer = new SkuRouter(
-        standard: PriceImporter::forPolicy(policy: $standard, caseSize: $caseSize),
-        sku: 'Coffee',
-        override: PriceImporter::forPolicy(policy: new UnitReserve(units: 5), caseSize: $caseSize)
-    );
+    readonly $importer = $coffee->router($standard, $caseSize);
 
     readonly List<SkuRow<Movement<Int>>> $journal = [
         receipt('Tea', 12),
@@ -85,10 +81,10 @@ function demoLedger(Int $caseSize, #[Inject] ReorderPolicy $standard): Result<Le
 }
 
 #[Pure]
-function demoReport(String $assignments, String $defaultBin, #[Inject] ReorderPolicy $standard): (Bool, String)
+function demoReport(String $assignments, String $defaultBin, #[Inject] ReorderPolicy $standard, #[Inject] CoffeePricing $coffee): (Bool, String)
 {
     readonly $caseSize = 3;
-    return match (demoLedger($caseSize, $standard)) {
+    return match (demoLedger($caseSize, $standard, $coffee)) {
         Ok($book) => reportWithBins($book, $caseSize, $assignments, $defaultBin),
         Err(IndexFailure::DuplicateKey($first, $duplicate)) => (false, "Duplicate price SKU at indexes {$first} and {$duplicate}\n"),
     };
