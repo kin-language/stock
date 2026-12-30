@@ -58,6 +58,7 @@ $result = Sqlite::transaction<Int, SwapError>(
         SqliteFailure::Decode => "Invalid bin label\n",
         SqliteFailure::Query => "Could not query bin assignments\n",
         SqliteFailure::TooLarge => "Bin assignments too large\n",
+        SqliteFailure::Overflow => "Integer overflow in bin assignments\n",
         SqliteFailure::Io => "Bin storage unavailable\n",
     }),
     Err(TransactionFailure::Database($error)) => match ($error) {

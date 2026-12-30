@@ -30,6 +30,7 @@ if ($args->count() != 2 || $warehouse->isEmpty() || $sku->isEmpty()) {
         SqliteFailure::Decode => (false, 'Invalid bin label'),
         SqliteFailure::Query => (false, 'Could not query bin assignments'),
         SqliteFailure::TooLarge => (false, 'Bin assignment too large'),
+        SqliteFailure::Overflow => (false, 'Integer overflow in bin assignment'),
         SqliteFailure::Io => (false, 'Bin storage unavailable'),
     },
 };

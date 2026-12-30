@@ -20,9 +20,27 @@ final class MoveSummary
 $args = Args::all();
 $warehouse = $args[0] ?? '';
 $status = $args[1] ?? '';
-if ($args->count() != 2 || $warehouse->isEmpty() || ($status != 'pending' && $status != 'reviewed')) {
-    Stderr::write("Usage: move-reviews -- WAREHOUSE pending|reviewed\n");
+if ($args->count() != 2 || $warehouse->isEmpty() ||
+    ($status != 'pending' && $status != 'reviewed' && $status != 'pending-count')) {
+    Stderr::write("Usage: move-reviews -- WAREHOUSE pending|reviewed|pending-count\n");
     return ExitStatus::Usage;
+}
+
+if ($status == 'pending-count') {
+    ($ok, $message) = match (Sqlite::liveScalar('warehouse', Query::table('bin_moves')
+        ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+        ->where('bin_moves.warehouse', $warehouse)->whereNull('move_reviews.move_id')->count(),
+    )) {
+        Ok($count) => (true, "{$count}\n"),
+        Err(SqliteLiveFailure::Busy) => (false, "Bin database is busy\n"),
+        Err(SqliteLiveFailure::Read($error)) => (false, "Could not count pending moves\n"),
+    };
+    if (!$ok) {
+        Stderr::write($message);
+        return ExitStatus::Failure;
+    }
+    echo $message;
+    return ExitStatus::Success;
 }
 
 $result = match ($status == 'pending') {
@@ -46,6 +64,7 @@ $result = match ($status == 'pending') {
         SqliteFailure::Decode => "Invalid move details\n",
         SqliteFailure::Query => "Could not query move reviews\n",
         SqliteFailure::TooLarge => "Move report too large\n",
+        SqliteFailure::Overflow => "Integer overflow in move report\n",
         SqliteFailure::Io => "Bin storage unavailable\n",
     }),
 };
