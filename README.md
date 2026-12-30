@@ -365,6 +365,10 @@ A missing match, busy database or failed read or update exits with status 1. No 
 
 `GET /bin-pair?sku=Coffee&sku=Mint` reports both labels in request order. It runs one lookup per SKU inside `$db->readTransaction`, so a swap that commits between lookups cannot mix labels from different revisions. If either lookup fails, the server returns no partial report. Both routes read `BinLabel` rows and display `Unassigned` for a null label.
 
+`GET /moves` returns JSON with up to ten Zürich audit entries in descending ID order. Each item exposes only `id` and `sku`. A fresh warehouse returns `{"items":[],"links":{}}` until the HTTPS writer below records a move. Follow the relative `links.next` and `links.previous` URLs when present. For example, if the last visible ID is 2 and more moves follow, the next link is `/moves?after=MTppOjI`.
+
+**Cursor tokens are readable, editable positions.** They contain only the public move ID and grant no access. The server always filters by Zürich. It accepts no query fields or exactly one valid `after` or `before` ID token. Repeated, mixed, bare, empty, malformed or unknown fields return 400.
+
 Use synthetic data only. Other local processes can read these labels without signing in. With the `http` and `bsqlite` packages cached as above, run on Linux:
 
 ```sh

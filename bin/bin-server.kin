@@ -1,4 +1,5 @@
 use Kin\Cli\ExitStatus;
+use Kin\Database\CursorToken;
 use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
 use Kin\Database\RequestReadFailure;
@@ -6,6 +7,7 @@ use Kin\Database\SqliteReader;
 use Kin\Http\HttpFailure;
 use Kin\Http\Method;
 use Kin\Http\Query as HttpQuery;
+use Kin\Http\QueryField;
 use Kin\Http\Request;
 use Kin\Http\Response;
 use Kin\Http\Route;
@@ -14,13 +16,90 @@ use Kin\Http\Router;
 use Kin\Http\Server;
 use App\Stock\BinLabel;
 
-enum Action { case Health; case Lookup; case Pair; }
+enum Action { case Health; case Lookup; case Pair; case Moves; }
+
+#[Json] #[Row] #[Record] final class PublicMove {
+    public Int $id;
+    public String $sku;
+}
+
+#[Json] #[Record] final class MovePage {
+    public List<PublicMove> $items;
+    public Map<String, String> $links;
+}
+
+#[Pure]
+function moveLink(String $name, Int $id): ?String {
+    return match (CursorToken::encode($id)) {
+        Ok($token) => match (HttpQuery::fromFields([new QueryField($name, $token)])) {
+            Ok($query) => '/moves?' . $query->encode(),
+            Err($error) => null,
+        },
+        Err($error) => null,
+    };
+}
 
 #[Effects(Effect::SqliteLiveRead, Effect::HttpSqliteReadScope)]
 function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): Result<Response, HttpFailure> {
     if ($hit->action == Action::Health) { return Response::empty(); }
     ?HttpQuery $fields = match ($request->query()) { Ok($query) => $query, Err($error) => null };
     if ($fields == null) { return Response::empty(400); }
+    if ($hit->action == Action::Moves) {
+        if ($fields->fields()->count() > 1) { return Response::empty(400); }
+        ?Int $cursor = null;
+        $backward = false;
+        foreach ($fields->fields() as $field) {
+            if ($field->name != 'before' && $field->name != 'after') { return Response::empty(400); }
+            $backward = $field->name == 'before';
+            $cursor = match (CursorToken::decodeId($field->value ?? '')) {
+                Ok($id) => $id,
+                Err($error) => null,
+            };
+            if ($cursor == null) { return Response::empty(400); }
+        }
+
+        // A public cursor selects a position, never the warehouse.
+        (List<PublicMove>, ?Int, Int) $result = match ($backward) {
+            true => match ($db->livePage<PublicMove>(
+                Query::table('bin_moves')->where('warehouse', 'Zürich')->orderByDesc('id'),
+                size: 10, before: $cursor,
+            )) {
+                Ok($page) => ($page->items, $page->previous, 200),
+                Err(RequestReadFailure::Busy) => ([], null, 503),
+                Err($error) => ([], null, 500),
+            },
+            false => match ($db->livePage<PublicMove>(
+                Query::table('bin_moves')->where('warehouse', 'Zürich')->orderByDesc('id'),
+                size: 10, after: $cursor,
+            )) {
+                Ok($page) => ($page->items, $page->next, 200),
+                Err(RequestReadFailure::Busy) => ([], null, 503),
+                Err($error) => ([], null, 500),
+            },
+        };
+        ($items, $more, $status) = $result;
+        if ($status != 200) { return Response::empty($status); }
+        ?Int $previous = match ($backward) {
+            true => $more,
+            false => match ($items->first()) { Some($first) => $first->id, None => null },
+        };
+        ?Int $next = match ($backward) {
+            true => match ($items->last()) { Some($last) => $last->id, None => null },
+            false => $more,
+        };
+        MutableMap<String, String> $links = [];
+        if ($cursor != null && $previous != null) {
+            $link = moveLink('before', $previous);
+            if ($link == null) { return Response::empty(500); }
+            $links['previous'] = $link;
+        }
+        if ($next != null) {
+            $link = moveLink('after', $next);
+            if ($link == null) { return Response::empty(500); }
+            $links['next'] = $link;
+        }
+        return Response::json(new MovePage($items, $links->freeze()));
+    }
     $skus = $fields->all('sku');
     $sku = match ($skus[0]) { Some($field) => $field->value ?? '', None => '' };
     if ($sku->isEmpty()) { return Response::empty(400); }
@@ -76,6 +155,7 @@ function handle(Request $request, Router<Action> $router, SqliteReader $db): Res
 #[Effects(Effect::HttpListen, Effect::SqliteLiveRead, Effect::HttpSqliteRead, Effect::HttpSqliteReadScope)]
 return match (Router::create([
     new Route(Method::Get, '/health', Action::Health),
+    new Route(Method::Get, '/moves', Action::Moves),
     new Route(Method::Get, '/bin', Action::Lookup),
     new Route(Method::Get, '/bin-pair', Action::Pair),
 ])) {
