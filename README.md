@@ -9,11 +9,17 @@ kin build bin/stock.kin
 
 ## Serve the reorder list locally (optional)
 
-[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. The server build needs Blood 0.0.28’s `http` package in the SDK cache. If needed, run `blood pkg add http --dry-run` from the Kin compiler directory to populate the cache without changing its manifest.
+[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. Before building the HTTPS examples, run these commands from the **Kin compiler checkout** to cache the pinned crypto packages, native archive and listener dependencies for Blood 0.0.28:
 
-The dry run can report `authority approval required` after fetching the packages. Kin supplies the grants for its frozen server build, so you don't need to add a dependency to the compiler.
+```sh
+blood pkg fetch
+blood pkg add http --dry-run
+blood pkg add tls.awslc --dry-run
+```
 
-**Development only.** `Server::serveHttps` uses Blood’s pre-alpha, unaudited TLS 1.3 implementation. Use OpenSSL to create a disposable one-day identity outside the repository. The server needs a certificate for IP `127.0.0.1` and a matching, owner-only PKCS#8 key. Use absolute paths without symlinks. Invalid identities exit with status 2 before binding.
+Both dry runs report `authority approval required` (exit 3) after caching the sources. This is expected. Leave the compiler manifest unchanged. Kin supplies the grants for the frozen build. Return to the **Stock project root** before continuing.
+
+**Development only.** `Server::serveHttps` uses Blood’s `tls.awslc` provider for TLS 1.3. Blood 0.0.28’s AWS-LC TLS integration remains unaudited. Use OpenSSL to create a disposable one-day identity outside the repository. The server needs a certificate for IP `127.0.0.1` and a matching, owner-only PKCS#8 key. Use absolute paths without symlinks. Invalid identities exit with status 2 before binding.
 
 ```sh
 kin permissions bin/stock-server.kin
@@ -407,7 +413,7 @@ Supply exactly one nonempty `sku` for `/bin` or two distinct nonempty `sku` valu
 
 Before committing, `$tx->one<BinLabel>` reads the pending label by warehouse and SKU alone. The schema allows null labels, but a move must leave the requested label in place. A failed read, missing row, null label or different label rolls back both writes and returns 500. The read does not count against the two-change limit.
 
-**Private development only.** The TLS implementation is experimental. The required `Origin` header does not authenticate a caller. Any local process can send it, so use only the disposable fixture above on a trusted machine.
+**Private development only.** Blood’s AWS-LC TLS integration remains unaudited. The required `Origin` header does not authenticate a caller. Any local process can send it, so use only the disposable fixture above on a trusted machine.
 
 Start the live bin reader above with a fresh fixture that includes `bin_moves`. In a second terminal, paste its printed `db=...` line, then run the writer. All three HTTP database grants must name the same HTTPS endpoint, method and `bins.move` route. Neither the CLI transaction-read grant nor the independent HTTP reader grant permits reading pending changes.
 
