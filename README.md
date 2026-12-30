@@ -482,6 +482,10 @@ The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. Th
 
 For the backlog size alone, run `./build/move-reviews "$live" -- Zürich pending-count`. It prints `1` before the sample review and `0` after it. `Sqlite::liveScalar` counts the unmatched moves with `count()` and returns one integer even when more than 1,000 moves are pending.
 
+To see which SKUs move most often, run `./build/move-reviews "$live" -- Zürich by-sku`. After the sample review it prints `Coffee: 1 total, 1 reviewed, 0 pending`. The report sorts by total moves descending, then by SKU ascending for ties.
+
+The left join keeps unreviewed moves. Within each SKU, `Query::count()` counts all moves and `Query::count('move_reviews.move_id')` counts only those with a review. The same live-read grant covers both counts. The limit is 1,000 distinct SKUs, so a single SKU can have more than 1,000 moves. A 1,001st SKU fails the whole report.
+
 Stop the reader with Ctrl+C to remove the disposable database.
 
 ## Time a stock report
