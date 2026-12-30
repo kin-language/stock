@@ -260,6 +260,8 @@ The [third migration](database/migrations/warehouse/0003_unique_bin_assignment.k
 
 The [fourth migration](database/migrations/warehouse/0004_add_move_reason.kin) adds `reason` to `bin_moves`. Existing audit entries and new moves that omit the reason read as `unspecified`. An explicit reason is preserved, and `NULL` is rejected.
 
+The [fifth migration](database/migrations/warehouse/0005_create_move_reviews.kin) links `move_reviews.move_id` to `bin_moves.id`. A unique index allows one review per move. Existing moves start out pending.
+
 Each SQLite demo uses [warehouse.py](examples/warehouse.py) to create a **new, empty WAL database** in a private temporary directory. It runs `kin migrate apply warehouse --allow-sqlite-migrate=warehouse=PATH` before loading the [sample rows](examples/bins.sql). Only the migration command gets that grant. The helper refuses a nonempty directory, so use a fresh fixture rather than an existing database.
 
 The example below checks migration status with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
@@ -278,6 +280,7 @@ kin migrate plan warehouse
     # applied 2 create_bin_moves
     # applied 3 unique_bin_assignment
     # applied 4 add_move_reason
+    # applied 5 create_move_reviews
     chmod 400 "$dir/bins.db"
     ./build/bins-sqlite --allow-sqlite-read=warehouse="$dir/bins.db"
 )
@@ -452,6 +455,30 @@ assert rows.fetchall() == [('Zürich', 'Coffee', 'Zürich / B-12', 'Zürich / C-
 db.close()
 PY
 ```
+
+### Check pending and reviewed moves
+
+Keep the reader running after the HTTPS example. In the terminal with `$db` set, list pending moves, add a sample review to the disposable warehouse, then list reviewed moves:
+
+```sh
+kin permissions bin/move-reviews.kin
+kin build bin/move-reviews.kin
+live="--allow-sqlite-live-read=warehouse=$db"
+./build/move-reviews "$live" -- Zürich pending
+python3 - "$db" <<'PY'
+import sqlite3, sys
+
+db = sqlite3.connect(sys.argv[1])
+db.execute('PRAGMA foreign_keys = ON')
+db.execute("INSERT INTO move_reviews (move_id, reviewer) VALUES (1, 'Sam')")
+db.commit()
+db.close()
+PY
+./build/move-reviews "$live" -- Zürich pending
+./build/move-reviews "$live" -- Zürich reviewed
+```
+
+The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. The middle report is empty. [move-reviews](bin/move-reviews.kin) uses `leftJoin` and `whereNull` to find moves without reviews and `join` to find reviewed moves. Each report needs only live-read access and lists up to 1,000 matching moves in ID order. More matches fail the report without printing partial results.
 
 Stop the reader with Ctrl+C to remove the disposable database.
 

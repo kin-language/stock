@@ -1,0 +1,9 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('move_reviews', [
+        Schema::foreignId('move_id', 'bin_moves', 'id'),
+        Schema::text('reviewer'),
+    ]),
+    Schema::unique('move_reviews', 'one_review_per_move', ['move_id']),
+];

@@ -1,0 +1,58 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\Database\SqliteLiveFailure;
+use Kin\IO\Stderr;
+
+#[Row]
+#[Record]
+final class MoveSummary
+{
+    public Int $moveId;
+    public String $sku;
+    public String $fromLabel;
+    public String $toLabel;
+}
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$warehouse = $args[0] ?? '';
+$status = $args[1] ?? '';
+if ($args->count() != 2 || $warehouse->isEmpty() || ($status != 'pending' && $status != 'reviewed')) {
+    Stderr::write("Usage: move-reviews -- WAREHOUSE pending|reviewed\n");
+    return ExitStatus::Usage;
+}
+
+$result = match ($status == 'pending') {
+    true => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
+        ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+        ->where('bin_moves.warehouse', $warehouse)->whereNull('move_reviews.move_id')
+        ->orderBy('bin_moves.id')
+        ->select(moveId: 'bin_moves.id', sku: 'bin_moves.sku', fromLabel: 'bin_moves.old_label', toLabel: 'bin_moves.new_label'),
+        maxRows: 1000),
+    false => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
+        ->join('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+        ->where('bin_moves.warehouse', $warehouse)->orderBy('bin_moves.id')
+        ->select(moveId: 'bin_moves.id', sku: 'bin_moves.sku', fromLabel: 'bin_moves.old_label', toLabel: 'bin_moves.new_label'),
+        maxRows: 1000),
+};
+($rows, $problem) = match ($result) {
+    Ok($moves) => ($moves, ''),
+    Err(SqliteLiveFailure::Busy) => ([], "Bin database is busy\n"),
+    Err(SqliteLiveFailure::Read($error)) => ([], match ($error) {
+        SqliteFailure::TooManyRows => "More than 1000 matching moves\n",
+        SqliteFailure::Decode => "Invalid move details\n",
+        SqliteFailure::Query => "Could not query move reviews\n",
+        SqliteFailure::TooLarge => "Move report too large\n",
+        SqliteFailure::Io => "Bin storage unavailable\n",
+    }),
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+foreach ($rows as $row) {
+    echo "{$row->moveId} {$row->sku}: {$row->fromLabel} -> {$row->toLabel}\n";
+}
