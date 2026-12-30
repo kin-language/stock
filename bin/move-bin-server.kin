@@ -33,14 +33,14 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
     $warehouse = $hit->action;
     $result = $db->transaction<Int, MoveError>(fn ($tx) {
         $changed = $tx->execute(
-            'UPDATE bins SET label = ? WHERE warehouse = ? AND sku = ? AND label = ?',
-            [$move->newLabel, $warehouse, $move->sku, $move->currentLabel],
+            Query::table('bins')->where('warehouse', $warehouse)->where('sku', $move->sku)
+                ->where('label', $move->currentLabel)->update(label: $move->newLabel),
         )?;
         if ($changed == 0) { return Err(RequestTransactionFailure::Aborted(MoveError::NoMatch)); }
         if ($changed != 1) { return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedCount)); }
         $logged = $tx->execute(
-            'INSERT INTO bin_moves (warehouse, sku, old_label, new_label) VALUES (?, ?, ?, ?)',
-            [$warehouse, $move->sku, $move->currentLabel, $move->newLabel],
+            Query::table('bin_moves')->insert(warehouse: $warehouse, sku: $move->sku,
+                old_label: $move->currentLabel, new_label: $move->newLabel),
         )?;
         if ($logged != 1) { return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedCount)); }
         $pending = $tx->one<BinLabel>(

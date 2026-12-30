@@ -9,7 +9,7 @@ kin build bin/stock.kin
 
 ## Serve the reorder list locally (optional)
 
-[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. The server build needs Blood 0.0.27’s `http` package in the SDK cache. If needed, run `blood pkg add http --dry-run` from the Kin compiler directory to populate the cache without changing its manifest.
+[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. The server build needs Blood 0.0.28’s `http` package in the SDK cache. If needed, run `blood pkg add http --dry-run` from the Kin compiler directory to populate the cache without changing its manifest.
 
 The dry run can report `authority approval required` after fetching the packages. Kin supplies the grants for its frozen server build, so you don't need to add a dependency to the compiler.
 
@@ -393,7 +393,7 @@ Supply exactly one nonempty `sku` for `/bin` or two distinct nonempty `sku` valu
 
 ### Move and audit one Zürich bin over HTTPS
 
-[move-bin-server](bin/move-bin-server.kin) updates one Zürich assignment and records the warehouse, SKU and both labels in `bin_moves`. Only `POST /bin/move` receives a writer. The update and audit insert share `maxChanges: 2`.
+[move-bin-server](bin/move-bin-server.kin) updates one Zürich assignment and records the warehouse, SKU and both labels in `bin_moves`. Only `POST /bin/move` receives a writer. Kin checks the typed update and audit insert against the warehouse migrations. They share `maxChanges: 2`. The insert omits `reason`, so SQLite supplies the warehouse default (`unspecified`).
 
 Before committing, `$tx->one<BinLabel>` reads the pending label by warehouse and SKU alone. The schema allows null labels, but a move must leave the requested label in place. A failed read, missing row, null label or different label rolls back both writes and returns 500. The read does not count against the two-change limit.
 
