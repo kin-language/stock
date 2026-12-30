@@ -262,6 +262,8 @@ The [fourth migration](database/migrations/warehouse/0004_add_move_reason.kin) a
 
 The [fifth migration](database/migrations/warehouse/0005_create_move_reviews.kin) links `move_reviews.move_id` to `bin_moves.id`. A unique index allows one review per move. Existing moves start out pending.
 
+The [sixth migration](database/migrations/warehouse/0006_index_move_history.kin) indexes `bin_moves` by warehouse, SKU and descending move ID. This matches the warehouse filter and `sku ASC, id DESC` order in `history-by-sku`, so SQLite can read a warehouse’s moves in report order without a separate sort.
+
 Each SQLite demo uses [warehouse.py](examples/warehouse.py) to create a **new, empty WAL database** in a private temporary directory. It runs `kin migrate apply warehouse --allow-sqlite-migrate=warehouse=PATH` before loading the [sample rows](examples/bins.sql). Only the migration command gets that grant. The helper refuses a nonempty directory, so use a fresh fixture rather than an existing database.
 
 The example below checks migration status with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
@@ -281,6 +283,7 @@ kin migrate plan warehouse
     # applied 3 unique_bin_assignment
     # applied 4 add_move_reason
     # applied 5 create_move_reviews
+    # applied 6 index_move_history
     chmod 400 "$dir/bins.db"
     ./build/bins-sqlite --allow-sqlite-read=warehouse="$dir/bins.db"
 )

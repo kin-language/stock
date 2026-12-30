@@ -1,0 +1,5 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::index('bin_moves', 'bin_moves_warehouse_sku_id', ['warehouse', 'sku', Schema::desc('id')]),
+];
