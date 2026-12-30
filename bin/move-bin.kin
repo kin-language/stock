@@ -1,5 +1,6 @@
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteWriteFailure;
 use Kin\IO\Stderr;
@@ -17,8 +18,8 @@ if ($args->count() != 4 || $warehouse->isEmpty() || $sku->isEmpty() || $from == 
 
 ($ok, $message) = match (Sqlite::execute(
     'warehouse',
-    'UPDATE bins SET label = ? WHERE warehouse = ? AND sku = ? AND label = ?',
-    [$to, $warehouse, $sku, $from],
+    Query::table('bins')->where('warehouse', $warehouse)->where('sku', $sku)
+        ->where('label', $from)->update(label: $to),
     maxChanges: 1,
 )) {
     Ok($count) => match ($count == 1) {

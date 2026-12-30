@@ -9,7 +9,7 @@ kin build bin/stock.kin
 
 ## Serve the reorder list locally (optional)
 
-[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. The server build needs Blood 0.0.26’s `http` package in the SDK cache. If needed, run `blood pkg add http --dry-run` from the Kin compiler directory to populate the cache without changing its manifest.
+[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. The server build needs Blood 0.0.27’s `http` package in the SDK cache. If needed, run `blood pkg add http --dry-run` from the Kin compiler directory to populate the cache without changing its manifest.
 
 The dry run can report `authority approval required` after fetching the packages. Kin supplies the grants for its frozen server build, so you don't need to add a dependency to the compiler.
 
@@ -248,7 +248,7 @@ Use a trusted, regular UTF-8 JSON file of at most 65,536 bytes. Relative paths s
 
 ## Read bin assignments from SQLite
 
-[bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. The SQLite commands need Blood’s `bsqlite` package. Run `blood pkg add bsqlite --caps Clock,Fs,Stdio --dry-run` from the Kin compiler directory to populate the SDK cache, then return here.
+[bins-sqlite](bin/bins-sqlite.kin) reads a standalone snapshot with `Sqlite::all<BinAssignment>`. The SQLite commands need Blood’s `bsqlite` package. Run `blood pkg add bsqlite --caps Clock,Fs,Random,Stdio --dry-run` from the Kin compiler directory to populate the SDK cache, then return here.
 
 `bins-sqlite`, `live-bin`, `bin-pair`, `swap-bins` and both bin servers use `Query::table('bins')` for reads. Kin checks their filters, ordering and row fields against `database/migrations/warehouse` at compile time. The snapshot command now uses `--allow-sqlite-read=warehouse=PATH` instead of `--allow-sqlite-read=bins=PATH`. It still needs only snapshot access.
 
@@ -297,7 +297,7 @@ The lookup requires `--allow-sqlite-live-read=warehouse=PATH`. Snapshot, write a
 
 Run `./build/bin-pair --allow-sqlite-live-read=warehouse=PATH --allow-sqlite-read-scope=warehouse -- Zürich Coffee Mint`. The live grant identifies the database. The scope grant names that same database without a path and allows both queries to share a snapshot. No write grant is needed.
 
-[move-bin](bin/move-bin.kin) takes a warehouse, SKU, current label and new label. It binds all four values in one `UPDATE`. If the stored label no longer matches, the command leaves it alone. `maxChanges: 1` includes foreign-key cascades. If a second row would change, Kin rolls back the entire move.
+[move-bin](bin/move-bin.kin) takes a warehouse, SKU, current label and new label. Kin checks the three `where` filters and `update(label: $to)` against the warehouse migrations at compile time. The command binds all four values in one `UPDATE`. If the stored label no longer matches, the command leaves it alone. `maxChanges: 1` includes foreign-key cascades. If a second row would change, Kin rolls back the entire move.
 
 [swap-bins](bin/swap-bins.kin) takes a warehouse and two SKU/label pairs. Both updates share one `Sqlite::transaction` with `maxChanges: 2`. Each must match exactly one row. If Mint’s label is stale, the transaction undoes Coffee’s update too.
 
