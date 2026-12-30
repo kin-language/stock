@@ -29,20 +29,30 @@ final class SkuReviews
 $args = Args::all();
 $warehouse = $args[0] ?? '';
 $status = $args[1] ?? '';
+$summary = $status == 'by-sku' || $status == 'repeat-unreviewed';
 if ($args->count() != 2 || $warehouse->isEmpty() ||
-    ($status != 'pending' && $status != 'reviewed' && $status != 'pending-count' && $status != 'by-sku')) {
-    Stderr::write("Usage: move-reviews -- WAREHOUSE pending|reviewed|pending-count|by-sku\n");
+    ($status != 'pending' && $status != 'reviewed' && $status != 'pending-count' && !$summary)) {
+    Stderr::write("Usage: move-reviews -- WAREHOUSE pending|reviewed|pending-count|by-sku|repeat-unreviewed\n");
     return ExitStatus::Usage;
 }
 
-if ($status == 'by-sku') {
-    ($groups, $failure) = match (Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
-        ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
-        ->where('bin_moves.warehouse', $warehouse)
-        ->groupBy(sku: 'bin_moves.sku')
-        ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
-        ->orderByDesc('moves'), maxRows: 1000,
-    )) {
+if ($summary) {
+    $report = match ($status == 'repeat-unreviewed') {
+        true => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
+            ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+            ->where('bin_moves.warehouse', $warehouse)
+            ->groupBy(sku: 'bin_moves.sku')
+            ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
+            ->having('moves', '>=', 2)->having('reviewed', 0)
+            ->orderByDesc('moves'), maxRows: 1000),
+        false => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
+            ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+            ->where('bin_moves.warehouse', $warehouse)
+            ->groupBy(sku: 'bin_moves.sku')
+            ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
+            ->orderByDesc('moves'), maxRows: 1000),
+    };
+    ($groups, $failure) = match ($report) {
         Ok($summaries) => ($summaries, ''),
         Err(SqliteLiveFailure::Busy) => ([], "Bin database is busy\n"),
         Err(SqliteLiveFailure::Read($reason)) => ([], match ($reason) {
