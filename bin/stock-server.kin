@@ -38,6 +38,15 @@ enum Action {
     public String $sku;
 }
 
+#[Json] #[Record] final class ReviewNotice {
+    public String $sku;
+}
+
+#[Json] #[Record] final class ReviewSession {
+    public ReorderReview $progress;
+    #[Flash] #[DefaultValue(null)] public ?ReviewNotice $notice;
+}
+
 #[Record] final class Inventory {
     public Map<String, Stock> $items;
     public List<SkuRow<Stock>> $priority;
@@ -146,11 +155,11 @@ function links(Router<Action> $router, Url $origin): Result<String, LinkFailure>
     return Ok("Health: {$health}\nReorder: " . $reorder->toString() . "\n");
 }
 
-function keep(Result<Response, HttpFailure> $response): Result<SessionReply<ReorderReview>, HttpFailure> {
+function keep(Result<Response, HttpFailure> $response): Result<SessionReply<ReviewSession>, HttpFailure> {
     return Ok(SessionReply::Keep($response?));
 }
 
-function respond(Request $request, Router<Action> $router, Action $action, Inventory $inventory, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
+function respond(Request $request, Router<Action> $router, Action $action, Inventory $inventory, Session<ReviewSession> $session): Result<SessionReply<ReviewSession>, HttpFailure> {
     return match ($action) {
         Action::Index => keep(match (Url::parse('https://127.0.0.1:8443')) {
             Ok($origin) => match (links($router, $origin)) {
@@ -181,7 +190,13 @@ function respond(Request $request, Router<Action> $router, Action $action, Inven
     };
 }
 
-function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List<SkuRow<Stock>> $rows): Result<HtmlDocument, HtmlFailure> {
+function reviewPage(Session<ReviewSession> $session, ReviewSession $state, List<SkuRow<Stock>> $rows): Result<HtmlDocument, HtmlFailure> {
+    $review = $state->progress;
+    $sku = $state->notice?->sku ?? '';
+    $confirmation = match ($sku == '') {
+        true => Html::render(''),
+        false => Html::render('<p>Marked <strong>{{ sku }}</strong> as reviewed.</p>', sku: $sku),
+    }?;
     $advance = match ($rows[$review->reviewed]) {
         Some($row) => Html::view('stock.review', sku: $row->sku, csrf: $session->csrf(),
             received: $row->value->received, sold: $row->value->sold,
@@ -193,19 +208,20 @@ function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List
         true => Html::render('<form method="post">{{ csrf }}<input type="hidden" name="reset" value="yes"><button type="submit">Reset review</button></form>', csrf: $session->csrf()),
         false => Html::render(''),
     }?;
-    $content = Html::render('<p id="review-progress">Reviewed {{ count }} of {{ total }}</p>{{ advance }}{{ reset }}',
-        count: $review->reviewed, total: $rows->count(), advance: $advance, reset: $reset)?;
+    $content = Html::render('{{ confirmation }}<p id="review-progress">Reviewed {{ count }} of {{ total }}</p>{{ advance }}{{ reset }}',
+        confirmation: $confirmation, count: $review->reviewed, total: $rows->count(), advance: $advance, reset: $reset)?;
     return page('Reorder review', $content,
         description: 'Review low-stock products one at a time, then copy the reorder list.',
         reviewing: true);
 }
 
-function review(Action $action, Session<ReorderReview> $session, Request $request, List<SkuRow<Stock>> $rows): Result<SessionReply<ReorderReview>, HttpFailure> {
+function review(Action $action, Session<ReviewSession> $session, Request $request, List<SkuRow<Stock>> $rows): Result<SessionReply<ReviewSession>, HttpFailure> {
     $start = ReorderReview::at($rows, 0);
-    $review = $session->value() ?? $start;
+    $state = $session->value() ?? new ReviewSession($start);
+    $review = $state->progress;
     if ($action == Action::ReviewPage) {
-        return match (reviewPage($session, $review, $rows)) {
-            Ok($page) => keep(Response::html($page)),
+        return match (reviewPage($session, $state, $rows)) {
+            Ok($page) => Ok(SessionReply::ConsumeFlash(Response::html($page)?)),
             Err($error) => keep(Response::empty(500)),
         };
     }
@@ -217,21 +233,22 @@ function review(Action $action, Session<ReorderReview> $session, Request $reques
         ?String $sku = match ($fields->all('sku')[0]) { Some($field) => $field->value, None => null };
         if ($sku == null) { return keep(Response::empty(400)); }
         if ($sku != $review->nextSku) { return keep(Response::text('Review changed. Reload the review page.', status: 409)); }
-        return Ok(SessionReply::Save($redirect, ReorderReview::at($rows, $review->reviewed + 1)));
+        $next = ReorderReview::at($rows, $review->reviewed + 1);
+        return Ok(SessionReply::Save($redirect, new ReviewSession($next, notice: new ReviewNotice($sku))));
     }
     if ($action == Action::Restart) {
-        return Ok(SessionReply::Rotate(Response::json($start)?, $start));
+        return Ok(SessionReply::Rotate(Response::json($start)?, new ReviewSession($start)));
     }
     if ($action == Action::Advance && $review->nextSku != null) {
         $next = ReorderReview::at($rows, $review->reviewed + 1);
-        return Ok(SessionReply::Save(Response::json($next)?, $next));
+        return Ok(SessionReply::Save(Response::json($next)?, $state->with(progress: $next)));
     }
     return keep(Response::json($review));
 }
 
 #[Pure]
-function handle(Request $request, Router<Action> $table, Inventory $inventory, Session<ReorderReview> $session): Result<SessionReply<ReorderReview>, HttpFailure> {
-    return $table->dispatchSessionWith<ReorderReview, Inventory>($request, $inventory,
+function handle(Request $request, Router<Action> $table, Inventory $inventory, Session<ReviewSession> $session): Result<SessionReply<ReviewSession>, HttpFailure> {
+    return $table->dispatchSessionWith<ReviewSession, Inventory>($request, $inventory,
         fn ($req, $hit, $snapshot) => respond($req, $table, $hit->action, $snapshot, $session), middleware: []);
 }
 
