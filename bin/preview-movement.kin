@@ -14,10 +14,23 @@ use function App\Stock\demoLedger;
 use function App\Stock\receipt;
 use function App\Stock\sale;
 
+#[Input(strict: true)] #[Record] final class Pack {
+    #[Range(min: 1, max: 9999)] public Int $cases;
+    #[Range(min: 1, max: 9999)] public Int $unitsPerCase;
+}
+
 #[Input(strict: true)] #[Record] final class Receive {
     #[Equals('receipt')] public String $action;
     #[MaxCodePoints(64)] public String $sku;
     #[Range(min: 1, max: 9999)] public Int $units;
+    public Option<Pack> $pack;
+
+    public function matchesPack(): Bool {
+        return match ($this->pack) {
+            None => true,
+            Some($pack) => $pack->cases * $pack->unitsPerCase == $this->units,
+        };
+    }
 }
 
 #[Input(strict: true)] #[Record] final class Sell {
@@ -33,9 +46,12 @@ use function App\Stock\sale;
 
 function movement(Fields $fields): ?SkuRow<Movement<Int>> {
     return match ($fields->validate<Receive | Sell | SellOut>(by: 'action')) {
-        Ok(Receive $item) => receipt($item->sku, $item->units),
+        Ok(Receive $item) => match ($item->matchesPack()) {
+            true => receipt($item->sku, $item->units),
+            false => null,
+        },
         Ok(Sell $item) => sale($item->sku, $item->units),
-        Ok(SellOut $item) => new SkuRow<Movement<Int>>($item->sku, Movement::SellOut),
+        Ok(SellOut $item) => new SkuRow($item->sku, Movement::SellOut),
         Err($errors) => null,
     };
 }
@@ -52,6 +68,7 @@ function movement(Fields $fields): ?SkuRow<Movement<Int>> {
 };
 if ($entry == null) {
     Stderr::write("Expected action, sku and units (1 to 9999) for receipt or sale, or just action and sku for sellout.\n");
+    Stderr::write("Only receipts accept pack[cases] and pack[unitsPerCase]. Supply both or neither. Their product must equal units.\n");
     return ExitStatus::Failure;
 }
 ?Ledger $ledger = match (demoLedger(caseSize: 3)) { Ok($book) => $book, Err($error) => null };

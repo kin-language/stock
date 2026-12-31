@@ -14,11 +14,14 @@ kin build bin/stock.kin
 ```sh
 kin build bin/preview-movement.kin
 printf '%s' 'action=receipt&sku=Coffee&units=3' | ./build/preview-movement --allow-stdin  # Coffee: 8
+printf '%s' 'action=receipt&sku=Coffee&units=12&pack[cases]=2&pack[unitsPerCase]=6' | ./build/preview-movement --allow-stdin  # Coffee: 17
 printf '%s' 'action=sale&sku=Coffee&units=3' | ./build/preview-movement --allow-stdin     # Coffee: 2
 printf '%s' 'action=sellout&sku=Coffee' | ./build/preview-movement --allow-stdin          # Coffee: 0
 ```
 
 Pipe one URL-encoded form of at most 1,024 bytes, without a trailing newline. `$fields->validate<Receive | Sell | SellOut>(by: 'action')` selects one strict record. Receipts and sales require 1 to 9999 units. Sellout rejects even `units=`. Missing, repeated or unknown actions fail without trying another record. The ledger rejects unknown SKUs and sales beyond the available balance.
+
+Only receipts accept an optional `Pack`. Omit both packing fields for loose units. If either field appears, Kin requires both as positive integers. Stock checks that cases × units per case equals the declared units before posting. Two cases of six add 12 units, not 12 plus the packing total.
 
 ## Print the shift handover
 
