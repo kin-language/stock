@@ -147,11 +147,13 @@ After CSRF validation, missing, duplicate, extra or malformed SKU fields return 
 
 Open `https://127.0.0.1:8443/review` in a browser that trusts the development certificate. Each product’s table shows units received, sold and on hand alongside its reorder threshold. For Coffee, 9 units received minus 4 sold leaves 5 on hand, exactly at its reorder threshold.
 
-After you mark a product as reviewed, the next `GET /review` confirms its SKU once. Refreshing keeps your progress and clears the message from the page. Stock uses `SessionReply::ConsumeFlash` only on the review page. The JSON endpoint shares progress without showing or consuming the notice.
+Leave **Shelf count** blank to skip the comparison, or enter a whole number from 0 to 9999. Try `007` for Cocoa. Stock keeps Cocoa open and shows the error and your entry once. Correct it to `7` to see the difference from the ledger (7 units). The comparison never changes inventory.
+
+`FormFeedback::fromFields` uses `remember: ['count']` on the decoded form body. Stock gets the current SKU from review progress and escapes the old count in the form. Only the next `GET /review` displays the error or confirmation and calls `SessionReply::ConsumeFlash`. Refreshing keeps your progress. The JSON endpoint shares progress without showing or consuming the notice.
 
 After you review all three products, you can copy the reorder list one SKU per line. Choose **Reset review** to start again. A separate curl jar has its own progress.
 
-The [review form](resources/views/stock/review.kin.html) and inline reset form each use `{{ csrf }}` with `csrf: $session->csrf()`. Kin inserts a hidden `_token` on GET and verifies and removes it before the handler reads the POST. Stock accepts only the current SKU or `reset=yes`. An outdated SKU returns 409 without advancing. A successful POST redirects with 303 to a fresh page, so reloading won’t repeat the write.
+The [review form](resources/views/stock/review.kin.html) and inline reset form each use `{{ csrf }}` with `csrf: $session->csrf()`. Kin inserts a hidden `_token` on GET and verifies and removes it before the handler reads the POST. Stock accepts the current SKU with an optional count, or `reset=yes` alone. An outdated SKU returns 409 without advancing. A successful POST redirects with 303 to a fresh page, so reloading won’t repeat the write.
 
 `/reorder/review` tracks progress through Cocoa, Coffee and Mint without changing balances or placing orders. GET shows the next SKU without starting a session. PATCH marks it reviewed and saves the next one. Once `nextSku` is `null`, further PATCH requests leave the count at three. PUT restarts the review with a new session ID. DELETE revokes it.
 

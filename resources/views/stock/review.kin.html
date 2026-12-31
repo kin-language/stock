@@ -10,5 +10,6 @@
 <form method="post">
     {{ csrf }}
     <input type="hidden" name="sku" value="{{ sku }}">
+    <p><label>Shelf count (optional) <input type="text" name="count" value="{{ count }}"> <strong>{{ errorText }}</strong></label></p>
     <p><button type="submit">Mark {{ sku }} reviewed</button></p>
 </form>

@@ -2,6 +2,9 @@ use Kin\Cli\ExitStatus;
 use Kin\Html\Html;
 use Kin\Html\HtmlDocument;
 use Kin\Html\HtmlFailure;
+use Kin\Http\FieldFailure;
+use Kin\Http\Fields;
+use Kin\Http\FormFeedback;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\LinkFailure;
@@ -40,6 +43,8 @@ enum Action {
 
 #[Json] #[Record] final class ReviewNotice {
     public String $sku;
+    #[DefaultValue(null)] public ?Int $difference;
+    #[DefaultValue(null)] public ?FormFeedback $feedback;
 }
 
 #[Json] #[Record] final class ReviewSession {
@@ -192,13 +197,29 @@ function respond(Request $request, Router<Action> $router, Action $action, Inven
 
 function reviewPage(Session<ReviewSession> $session, ReviewSession $state, List<SkuRow<Stock>> $rows): Result<HtmlDocument, HtmlFailure> {
     $review = $state->progress;
-    $sku = $state->notice?->sku ?? '';
-    $confirmation = match ($sku == '') {
-        true => Html::render(''),
-        false => Html::render('<p>Marked <strong>{{ sku }}</strong> as reviewed.</p>', sku: $sku),
-    }?;
+    $notice = $state->notice;
+    $confirmation = Html::render('')?;
+    $count = '';
+    $errorText = '';
+    if ($notice != null) {
+        $feedback = $notice->feedback;
+        if ($feedback == null) {
+            $comparison = match ($notice->difference) {
+                null => '',
+                Int $delta => " Shelf count minus ledger: {$delta} units.",
+            };
+            $confirmation = Html::render('<p>Marked <strong>{{ sku }}</strong> as reviewed.{{ comparison }}</p>', sku: $notice->sku, comparison: $comparison)?;
+        } else if ($feedback->form == 'stock.review' && ($review->nextSku ?? '') == $notice->sku) {
+            $count = $feedback->old('count') ?? '';
+            $errorText = match ($feedback->error('count')) {
+                Some($code) => 'Enter a whole number from 0 to 9999 without leading zeros.',
+                None => '',
+            };
+        }
+    }
     $advance = match ($rows[$review->reviewed]) {
         Some($row) => Html::view('stock.review', sku: $row->sku, csrf: $session->csrf(),
+            count: $count, errorText: $errorText,
             received: $row->value->received, sold: $row->value->sold,
             balance: $row->value->balance(), threshold: $row->value->reorderAt),
         None => Html::render('<p>All low-stock products reviewed.</p><h2>Reorder list</h2><pre><code>{{ list }}</code></pre>',
@@ -227,14 +248,35 @@ function review(Action $action, Session<ReviewSession> $session, Request $reques
     }
     if ($action == Action::SubmitReview) {
         ?Query $fields = match ($request->form()) { Ok($form) => $form, Err($error) => null };
-        if ($fields == null || $fields->fields()->count() != 1) { return keep(Response::empty(400)); }
+        if ($fields == null) { return keep(Response::empty(400)); }
         $redirect = Response::redirect($request, $request->url->withoutQuery())?;
         if ($fields->encodeForm() == 'reset=yes') { return Ok(SessionReply::Destroy($redirect)); }
+        if ($fields->all('sku')->count() != 1 || $fields->fields()->count() != 1 + $fields->all('count')->count()) {
+            return keep(Response::empty(400));
+        }
         ?String $sku = match ($fields->all('sku')[0]) { Some($field) => $field->value, None => null };
         if ($sku == null) { return keep(Response::empty(400)); }
         if ($sku != $review->nextSku) { return keep(Response::text('Review changed. Reload the review page.', status: 409)); }
+        $input = new Fields($fields);
+        (?Int, ?FieldFailure) $checked = match ($input->integer('count', 0, 9999)) {
+            Ok($count) => ($count, null),
+            Err(FieldFailure::Missing($name)) => (null, null),
+            Err(FieldFailure::EmptyValue($name)) => (null, null),
+            Err($error) => (null, $error),
+        };
+        ($count, $failure) = $checked;
+        if ($failure != null) {
+            return match (FormFeedback::fromFields('stock.review', $input, [$failure], remember: ['count'])) {
+                Ok($feedback) => Ok(SessionReply::Save($redirect, new ReviewSession($review, notice: new ReviewNotice($sku, feedback: $feedback)))),
+                Err($error) => keep(Response::empty(500)),
+            };
+        }
+        ?Int $difference = null;
+        if ($count != null) {
+            $difference = match ($rows[$review->reviewed]) { Some($row) => $count - $row->value->balance(), None => null };
+        }
         $next = ReorderReview::at($rows, $review->reviewed + 1);
-        return Ok(SessionReply::Save($redirect, new ReviewSession($next, notice: new ReviewNotice($sku))));
+        return Ok(SessionReply::Save($redirect, new ReviewSession($next, notice: new ReviewNotice($sku, difference: $difference))));
     }
     if ($action == Action::Restart) {
         return Ok(SessionReply::Rotate(Response::json($start)?, new ReviewSession($start)));
