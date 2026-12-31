@@ -167,6 +167,36 @@ rm -f "$jar"
 
 Kin keeps `ReorderReview` in memory. The `__Host-kin-stock-review` cookie holds only an opaque ID. Keep the jar private. Sessions expire after 30 minutes idle, 12 hours total or a server restart. Use a separate browser profile from untrusted loopback apps because cookies cross ports.
 
+## Cache a public stock summary
+
+[stock-summary](bin/stock-summary.kin) serves `GET /summary` on a separate loopback listener. It caches a `StockSummary` for two seconds across connections. The summary comes from the synthetic ledger and is the same for everyone. This listener has no session, cookie or database access.
+
+Use the `http` package setup above. From the Stock project root, run:
+
+```sh
+kin permissions bin/stock-summary.kin
+kin build bin/stock-summary.kin
+./build/stock-summary --allow-http-listen=127.0.0.1:8086 \
+    --allow-http-cache-read=stock@http://127.0.0.1:8086 \
+    --allow-http-cache-write=stock@http://127.0.0.1:8086
+```
+
+In another terminal, make two requests, then let the entry expire. Use a cookie-free client: this listener rejects cookies and nonempty query strings with HTTP 400.
+
+```sh
+summary() { curl --noproxy '*' -si http://127.0.0.1:8086/summary; echo; }
+summary
+summary
+sleep 3
+summary
+```
+
+On a fresh server, `X-Stock-Cache` reads `miss`, `hit`, then `miss`. Reads do not extend the lifetime. A restart clears the cache. If the cache cannot store the result, the server still returns the computed summary with `uncached`.
+
+```json
+{"units":19,"reorder":["Cocoa","Coffee","Mint"],"aboveReserve":["Tea","Ginger"]}
+```
+
 ## Build a reorder link
 
 [reorder-link](bin/reorder-link.kin) prints a URL for the report's low-stock products. It uses a reserved example host and makes no network request or purchase.

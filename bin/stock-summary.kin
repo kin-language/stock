@@ -1,0 +1,56 @@
+use Kin\Cli\ExitStatus;
+use Kin\Http\Cache;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Server;
+use App\Stock\CaseReserve;
+use App\Stock\CoffeePricing;
+use App\Stock\Ledger;
+use App\Stock\ReorderPolicy;
+use App\Stock\UnitReserve;
+use function App\Stock\demoLedger;
+use function App\Stock\stockLists;
+
+#[Json] #[Record] final class StockSummary {
+    public Int $units;
+    public List<String> $reorder;
+    public List<String> $aboveReserve;
+}
+
+#[Effects(Effect::HttpCacheRead, Effect::HttpCacheWrite)]
+function handle(Request $request, Ledger $book, Cache<StockSummary> $cache): Result<Response, HttpFailure> {
+    if ($request->url->encodedPath() != '/summary') { return Response::empty(404); }
+    if ($request->method != Method::Get) { return Response::empty(405); }
+    if (($request->url->encodedQuery() ?? '') != '') { return Response::empty(400); }
+    $key = 'stock:v1:summary';
+    ?StockSummary $hit = match ($cache->get($key)) {
+        Ok($value) => match ($value) { Some($item) => $item, None => null },
+        Err($error) => null,
+    };
+    if ($hit != null) { return (Response::json($hit)?)->withHeader('X-Stock-Cache', 'hit'); }
+    $units = 0;
+    foreach ($book->items as $sku => $item) { $units = $units + $item->balance(); }
+    ($low, $available) = stockLists($book);
+    $summary = new StockSummary($units, $low, $available);
+    $status = match ($cache->put($key, $summary, ttlSeconds: 2)) {
+        Ok($saved) => 'miss',
+        Err($error) => 'uncached',
+    };
+    return (Response::json($summary)?)->withHeader('X-Stock-Cache', $status);
+}
+
+#[Provide(ReorderPolicy::class, CaseReserve::class)]
+#[Provide(ReorderPolicy::class, UnitReserve::class, when: CoffeePricing::class)]
+#[Effects(Effect::HttpListen, Effect::HttpCacheRead, Effect::HttpCacheWrite)]
+?Ledger $ledger = match (demoLedger(caseSize: 3)) {
+    Ok($book) => $book,
+    Err($error) => null,
+};
+if ($ledger == null) { return ExitStatus::Failure; }
+return match (Server::serve(handle(...), state: $ledger, cache: 'stock', listen: '127.0.0.1:8086',
+    maxConnections: 4, maxHandlers: 2, maxBodyBytes: 1024, readTimeoutMs: 5000, writeTimeoutMs: 5000)) {
+    Ok($served) => ExitStatus::Success,
+    Err($failure) => ExitStatus::Failure,
+};
