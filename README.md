@@ -317,6 +317,36 @@ The query binds `Zürich` as the warehouse, so Basel’s Coffee row stays out. A
 
 Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither the snapshot nor its parent directory may be group- or world-writable. Kin rejects invalid grants, symlinks and snapshots with `-wal`, `-shm` or `-journal` siblings with status 2. The HTTPS server still uses the demo ledger and needs no SQLite grant.
 
+## Import new bin assignments
+
+[import-bins](bin/import-bins.kin) reads a JSON array from stdin for one warehouse. Each row needs a string `sku` and a string or `null` `label`. `trimAscii()` strips surrounding ASCII whitespace from the warehouse, SKU and label without changing case. Blank names and labels fail validation. Use `null` for an unassigned bin.
+
+The command accepts up to 65,536 bytes and 85 rows. Each row binds three columns, so 85 rows use 255 of Kin’s 256 bindings. One `insertMany` statement inserts the whole batch with `maxChanges: 85`. An empty array imports zero rows. A duplicate SKU in the same warehouse rolls back the batch instead of replacing an assignment.
+
+Run from the project root with the SQLite setup above. The second batch tries to add Ginger before a conflicting Coffee row. The final check confirms that Ginger was never committed and Coffee kept its original label.
+
+```sh
+kin permissions bin/import-bins.kin
+kin build bin/import-bins.kin
+python3 - <<'PY'
+import sqlite3, subprocess, tempfile
+
+with tempfile.TemporaryDirectory() as directory:
+    path = directory + '/bins.db'
+    subprocess.run(['python3', 'examples/warehouse.py', path], check=True)
+    cmd = ['./build/import-bins', '--allow-stdin', f'--allow-sqlite-write=warehouse={path}', '--', 'Zürich']
+    subprocess.run(cmd, input='[{"sku":" Tea ","label":" A-4 "},{"sku":"Oats","label":null}]',
+                   text=True, check=True)
+    conflict = subprocess.run(cmd, input='[{"sku":"Ginger","label":"C-2"},{"sku":" Coffee ","label":"X"}]',
+                              text=True, capture_output=True)
+    assert conflict.returncode == 1 and 'rolled back' in conflict.stderr
+    db = sqlite3.connect(path)
+    assert db.execute('SELECT sku, label FROM bins WHERE warehouse = ? ORDER BY sku', ('Zürich',)).fetchall() == [
+        ('Cocoa', None), ('Coffee', 'Zürich / B-12'), ('Mint', '0'), ('Oats', None), ('Tea', 'A-4')]
+    db.close()
+PY
+```
+
 ## Look up, move or swap live bin assignments
 
 [live-bin](bin/live-bin.kin) looks up one warehouse and SKU with `Sqlite::liveOne<BinLabel>`. Each call sees the latest committed label, even while another connection has a pending move. SQL `NULL` prints `Unassigned` and the text `0` prints `0`. Missing or duplicate assignments exit with status 1.

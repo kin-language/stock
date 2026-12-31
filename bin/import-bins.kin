@@ -1,0 +1,73 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+
+#[Json] #[Record] final class BinInput {
+    public String $sku;
+    public ?String $label;
+}
+
+#[Row] #[Record] final class BinAssignment {
+    public String $warehouse;
+    public String $sku;
+    public ?String $label;
+}
+
+#[Effects(Effect::Args, Effect::Stdin, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$warehouse = ($args[0] ?? '')->trimAscii();
+if ($args->count() != 1 || $warehouse->isEmpty()) {
+    Stderr::write("Usage: import-bins -- WAREHOUSE < assignments.json\n");
+    return ExitStatus::Usage;
+}
+
+?String $input = match (Stdin::readText(maxBytes: 65536)) {
+    Ok($text) => $text,
+    Err($error) => null,
+};
+if ($input == null) {
+    Stderr::write("Expected UTF-8 input of at most 65536 bytes\n");
+    return ExitStatus::Failure;
+}
+?List<BinInput> $assignments = match (Json::decode<List<BinInput>>($input)) {
+    Ok($items) => $items,
+    Err($error) => null,
+};
+if ($assignments == null) {
+    Stderr::write("Expected a JSON array with a string sku and a string or null label per row\n");
+    return ExitStatus::Failure;
+}
+// Three bindings per row fit 85 assignments in one 256-binding statement.
+if ($assignments->count() > 85) {
+    Stderr::write("Import accepts at most 85 bin assignments\n");
+    return ExitStatus::Failure;
+}
+MutableList<BinAssignment> $rows = [];
+foreach ($assignments as $item) {
+    $sku = $item->sku->trimAscii();
+    $label = $item->label?->trimAscii();
+    if ($sku->isEmpty() || ($label?->isEmpty() ?? false)) {
+        Stderr::write("Blank SKU or label: use null for an unassigned bin\n");
+        return ExitStatus::Failure;
+    }
+    $rows[] = new BinAssignment($warehouse, $sku, $label);
+}
+
+($ok, $message) = match (Sqlite::execute(
+    'warehouse', Query::table('bins')->insertMany($rows->freeze()), maxChanges: 85,
+)) {
+    Ok($count) => (true, "Imported bin assignments: {$count}\n"),
+    Err(SqliteWriteFailure::Constraint) => (false, "Import rolled back: check for duplicate warehouse SKUs\n"),
+    Err(SqliteWriteFailure::Busy) => (false, "Bin database is busy\n"),
+    Err(SqliteWriteFailure::CommitUnknown) => (false, "Import outcome unknown: check the database before retrying\n"),
+    Err($error) => (false, "Could not import bin assignments\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
