@@ -197,6 +197,28 @@ On a fresh server, `X-Stock-Cache` reads `miss`, `hit`, then `miss`. Reads do no
 {"units":19,"reorder":["Cocoa","Coffee","Mint"],"aboveReserve":["Tea","Ginger"]}
 ```
 
+### Share the summary through Valkey (opt-in)
+
+[stock-summary-valkey](bin/stock-summary-valkey.kin) serves the same public JSON on port 8087. Use the local command above unless you need multiple listeners to share entries. Only this variant needs Valkey, a password and outbound TLS.
+
+For an offline build, first cache `http` and `tls.awslc` as above and run `blood pkg add redis --dry-run` in the Kin compiler checkout. Blood 0.0.28 caches the package before reporting `authority approval required` (exit 3). Return to Stock to inspect and build without contacting a store:
+
+```sh
+kin permissions bin/stock-summary-valkey.kin
+kin build bin/stock-summary-valkey.kin
+```
+
+`cache.stock.example` is a placeholder. To run with a test store, replace the DNS name in the source and grant below, rebuild and supply `STOCK_VALKEY_PASSWORD` through the host’s secret manager. The grant contains the variable name only. Blood’s experimental Redis client verifies the TLS hostname against system trust roots.
+
+```sh
+./build/stock-summary-valkey --allow-http-listen=127.0.0.1:8087 \
+    --allow-http-cache-read=stock_demo_public@http://127.0.0.1:8087 \
+    --allow-http-cache-write=stock_demo_public@http://127.0.0.1:8087 \
+    --allow-http-valkey=stock_demo_public:v1:STOCK_VALKEY_PASSWORD@rediss://cache.stock.example:6379
+```
+
+`GET /summary` uses `kin:stock_demo_public:v1:summary` with a two-second lifetime. Give each environment its own cache name and bump `cacheVersion` and the grant version together when the JSON format changes. A read failure skips the write. On either read or write failure the handler returns the computed summary with `X-Stock-Cache: uncached`, without switching to a local cache.
+
 ## Build a reorder link
 
 [reorder-link](bin/reorder-link.kin) prints a URL for the report's low-stock products. It uses a reserved example host and makes no network request or purchase.

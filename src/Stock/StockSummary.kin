@@ -1,0 +1,18 @@
+namespace App\Stock;
+
+#[Json]
+#[Record]
+final class StockSummary
+{
+    public Int $units;
+    public List<String> $reorder;
+    public List<String> $aboveReserve;
+
+    public static function fromLedger(Ledger $book): StockSummary
+    {
+        $units = 0;
+        foreach ($book->items as $sku => $item) { $units = $units + $item->balance(); }
+        ($low, $available) = stockLists($book);
+        return new StockSummary($units, $low, $available);
+    }
+}

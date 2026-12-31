@@ -9,15 +9,9 @@ use App\Stock\CaseReserve;
 use App\Stock\CoffeePricing;
 use App\Stock\Ledger;
 use App\Stock\ReorderPolicy;
+use App\Stock\StockSummary;
 use App\Stock\UnitReserve;
 use function App\Stock\demoLedger;
-use function App\Stock\stockLists;
-
-#[Json] #[Record] final class StockSummary {
-    public Int $units;
-    public List<String> $reorder;
-    public List<String> $aboveReserve;
-}
 
 #[Effects(Effect::HttpCacheRead, Effect::HttpCacheWrite)]
 function handle(Request $request, Ledger $book, Cache<StockSummary> $cache): Result<Response, HttpFailure> {
@@ -30,10 +24,7 @@ function handle(Request $request, Ledger $book, Cache<StockSummary> $cache): Res
         Err($error) => null,
     };
     if ($hit != null) { return (Response::json($hit)?)->withHeader('X-Stock-Cache', 'hit'); }
-    $units = 0;
-    foreach ($book->items as $sku => $item) { $units = $units + $item->balance(); }
-    ($low, $available) = stockLists($book);
-    $summary = new StockSummary($units, $low, $available);
+    $summary = StockSummary::fromLedger($book);
     $status = match ($cache->put($key, $summary, ttlSeconds: 2)) {
         Ok($saved) => 'miss',
         Err($error) => 'uncached',
