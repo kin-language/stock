@@ -20,8 +20,9 @@ use Kin\IO\Stdin;
 #[Effects(Effect::Args, Effect::Stdin, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $warehouse = ($args[0] ?? '')->trimAscii();
-if ($args->count() != 1 || $warehouse->isEmpty()) {
-    Stderr::write("Usage: import-bins -- WAREHOUSE < assignments.json\n");
+$upsert = $args->count() == 2 && ($args[1] ?? '') == '--upsert';
+if (($args->count() != 1 && !$upsert) || $warehouse->isEmpty()) {
+    Stderr::write("Usage: import-bins -- WAREHOUSE [--upsert] < assignments.json\n");
     return ExitStatus::Usage;
 }
 
@@ -57,9 +58,24 @@ foreach ($assignments as $item) {
     $rows[] = new BinAssignment($warehouse, $sku, $label);
 }
 
-($ok, $message) = match (Sqlite::execute(
-    'warehouse', Query::table('bins')->insertMany($rows->freeze()), maxChanges: 85,
-)) {
+$batch = $rows->freeze();
+if ($upsert) {
+    $duplicate = match ($batch->keyBy(fn ($row) => $row->sku)) {
+        Ok($index) => false,
+        Err($error) => true,
+    };
+    if ($duplicate) {
+        Stderr::write("Duplicate SKU in upsert batch\n");
+        return ExitStatus::Failure;
+    }
+}
+$result = match ($upsert) {
+    true => Sqlite::execute('warehouse', Query::table('bins')->upsert(
+        $batch, uniqueBy: ['sku', 'warehouse'], update: ['label'],
+    ), maxChanges: 85),
+    false => Sqlite::execute('warehouse', Query::table('bins')->insertMany($batch), maxChanges: 85),
+};
+($ok, $message) = match ($result) {
     Ok($count) => (true, "Imported bin assignments: {$count}\n"),
     Err(SqliteWriteFailure::Constraint) => (false, "Import rolled back: check for duplicate warehouse SKUs\n"),
     Err(SqliteWriteFailure::Busy) => (false, "Bin database is busy\n"),
