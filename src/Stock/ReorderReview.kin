@@ -1,0 +1,15 @@
+namespace App\Stock;
+
+#[Json]
+#[Record]
+final class ReorderReview
+{
+    public Int $reviewed;
+    public ?String $nextSku;
+
+    public static function at(List<SkuRow<Stock>> $rows, Int $reviewed): ReorderReview
+    {
+        ?String $next = match ($rows[$reviewed]) { Some($row) => $row->sku, None => null };
+        return new ReorderReview($reviewed, $next);
+    }
+}

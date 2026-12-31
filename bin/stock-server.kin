@@ -21,6 +21,7 @@ use App\Stock\CaseReserve;
 use App\Stock\CoffeePricing;
 use App\Stock\Ledger;
 use App\Stock\ReorderPolicy;
+use App\Stock\ReorderReview;
 use App\Stock\SkuRow;
 use App\Stock\Stock;
 use App\Stock\UnitReserve;
@@ -35,11 +36,6 @@ enum Action {
 
 #[Json] #[Record] final class BalanceLookup {
     public String $sku;
-}
-
-#[Json] #[Record] final class ReorderReview {
-    public Int $reviewed;
-    public ?String $nextSku;
 }
 
 #[Record] final class Inventory {
@@ -185,11 +181,6 @@ function respond(Request $request, Router<Action> $router, Action $action, Inven
     };
 }
 
-function reviewAt(List<SkuRow<Stock>> $rows, Int $reviewed): ReorderReview {
-    ?String $next = match ($rows[$reviewed]) { Some($row) => $row->sku, None => null };
-    return new ReorderReview($reviewed, $next);
-}
-
 function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List<SkuRow<Stock>> $rows): Result<HtmlDocument, HtmlFailure> {
     $advance = match ($rows[$review->reviewed]) {
         Some($row) => Html::view('stock.review', sku: $row->sku, csrf: $session->csrf(),
@@ -210,7 +201,7 @@ function reviewPage(Session<ReorderReview> $session, ReorderReview $review, List
 }
 
 function review(Action $action, Session<ReorderReview> $session, Request $request, List<SkuRow<Stock>> $rows): Result<SessionReply<ReorderReview>, HttpFailure> {
-    $start = reviewAt($rows, 0);
+    $start = ReorderReview::at($rows, 0);
     $review = $session->value() ?? $start;
     if ($action == Action::ReviewPage) {
         return match (reviewPage($session, $review, $rows)) {
@@ -226,13 +217,13 @@ function review(Action $action, Session<ReorderReview> $session, Request $reques
         ?String $sku = match ($fields->all('sku')[0]) { Some($field) => $field->value, None => null };
         if ($sku == null) { return keep(Response::empty(400)); }
         if ($sku != $review->nextSku) { return keep(Response::text('Review changed. Reload the review page.', status: 409)); }
-        return Ok(SessionReply::Save($redirect, reviewAt($rows, $review->reviewed + 1)));
+        return Ok(SessionReply::Save($redirect, ReorderReview::at($rows, $review->reviewed + 1)));
     }
     if ($action == Action::Restart) {
         return Ok(SessionReply::Rotate(Response::json($start)?, $start));
     }
     if ($action == Action::Advance && $review->nextSku != null) {
-        $next = reviewAt($rows, $review->reviewed + 1);
+        $next = ReorderReview::at($rows, $review->reviewed + 1);
         return Ok(SessionReply::Save(Response::json($next)?, $next));
     }
     return keep(Response::json($review));

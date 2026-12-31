@@ -167,6 +167,44 @@ rm -f "$jar"
 
 Kin keeps `ReorderReview` in memory. The `__Host-kin-stock-review` cookie holds only an opaque ID. Keep the jar private. Sessions expire after 30 minutes idle, 12 hours total or a server restart. Use a separate browser profile from untrusted loopback apps because cookies cross ports.
 
+### Keep review progress across app restarts (opt-in)
+
+[review-valkey](bin/review-valkey.kin) serves just the JSON review endpoint on port 8446. It uses a separate `stock-persistent` session cookie. The default `stock-server` still needs no external store.
+
+Use a **dedicated standalone Valkey primary** with `maxmemory-policy noeviction`, verified TLS and its own password. Never share the public cache store, even through a DNS alias. Kin checks `CONFIG GET maxmemory-policy` and `ROLE` on each connection and needs `EVAL` for atomic session edits. An unavailable or evicting store returns 503 without cookie changes or an in-memory fallback. Check progress before retrying a write: a lost reply can hide a committed change.
+
+After the HTTPS setup above, run `blood pkg add redis --dry-run` in the Kin checkout (expected exit 3). Back in Stock, inspect and build offline:
+
+```sh
+kin permissions bin/review-valkey.kin
+kin build bin/review-valkey.kin
+```
+
+Replace `sessions.stock.example` in the source and grant with the test primary’s DNS name and rebuild. Use the disposable `$tls` identity above. Supply `STOCK_SESSION_PASSWORD` and a separate `STOCK_SESSION_CSRF_KEY` (32 random bytes in standard Base64) through the host’s secret manager. The grant names the variables, never their values.
+
+```sh
+./build/review-valkey --allow-https-listen=stock@127.0.0.1:8446 \
+    --allow-tls-chain=stock="$tls/stock.pem" --allow-tls-key=stock="$tls/stock.key" \
+    --allow-session=stock-persistent@127.0.0.1:8446 \
+    --allow-session-valkey=stock-persistent:stock_demo_reviews:v1:STOCK_SESSION_PASSWORD:STOCK_SESSION_CSRF_KEY@https://127.0.0.1:8446=rediss://sessions.stock.example:6379
+```
+
+In the client terminal, reuse the `stock`, `client` and `stock_write` functions above with a fresh jar. Fetch proofs from the review endpoint itself:
+
+```sh
+base=https://127.0.0.1:8446
+review=$base/reorder/review
+jar=$(mktemp /dev/shm/stock-jar.XXXXXXXX) || exit 1
+fetch_token() { client -H 'X-CSRF-Token: Fetch' -o /dev/null -w '%header{x-csrf-token}' "$review"; }
+stock_write -X PATCH "$review"  # Coffee is next
+# Stop and restart only review-valkey, then use the same jar:
+client "$review"                # {"reviewed":1,"nextSku":"Coffee"}
+stock_write -X DELETE "$review"
+rm -f "$jar"
+```
+
+Keep the origin, session name, namespace, version and CSRF key stable across compatible restarts. Sessions still expire after 30 minutes idle or 12 hours total. For incompatible records or a changed review order, drain old instances and use a fresh version in both source and grant. Never reuse a retired namespace/version after a restore: old data could revive revoked sessions. This experimental setup covers app restarts, not loss of the primary.
+
 ## Cache a public stock summary
 
 [stock-summary](bin/stock-summary.kin) serves `GET /summary` on a separate loopback listener. It caches a `StockSummary` for two seconds across connections. The summary comes from the synthetic ledger and is the same for everyone. This listener has no session, cookie or database access.
