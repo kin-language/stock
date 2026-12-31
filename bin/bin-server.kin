@@ -4,6 +4,7 @@ use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
 use Kin\Database\RequestReadFailure;
 use Kin\Database\SqliteReader;
+use Kin\Http\Fields;
 use Kin\Http\HttpFailure;
 use Kin\Http\Method;
 use Kin\Http\Query as HttpQuery;
@@ -15,6 +16,7 @@ use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 use App\Stock\BinLabel;
+use App\Stock\MovePagination;
 
 enum Action { case Health; case Lookup; case Pair; case Moves; }
 
@@ -45,13 +47,14 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
     ?HttpQuery $fields = match ($request->query()) { Ok($query) => $query, Err($error) => null };
     if ($fields == null) { return Response::empty(400); }
     if ($hit->action == Action::Moves) {
-        if ($fields->fields()->count() > 1) { return Response::empty(400); }
+        ?MovePagination $pagination = match ((new Fields($fields))->validate<MovePagination>()) {
+            Ok($valid) => $valid, Err($errors) => null,
+        };
+        if ($pagination == null) { return Response::empty(400); }
+        ($backward, $token) = $pagination->position();
         ?Int $cursor = null;
-        $backward = false;
-        foreach ($fields->fields() as $field) {
-            if ($field->name != 'before' && $field->name != 'after') { return Response::empty(400); }
-            $backward = $field->name == 'before';
-            $cursor = match (CursorToken::decodeId($field->value ?? '')) {
+        if ($token != null) {
+            $cursor = match (CursorToken::decodeId($token)) {
                 Ok($id) => $id,
                 Err($error) => null,
             };

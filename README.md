@@ -526,7 +526,9 @@ A missing match, busy database or failed read or update exits with status 1. No 
 
 `GET /moves` returns JSON with up to ten Zürich audit entries in descending ID order. Each item exposes only `id` and `sku`. A fresh warehouse returns `{"items":[],"links":{}}` until the HTTPS writer below records a move. Follow the relative `links.next` and `links.previous` URLs when present. For example, if the last visible ID is 2 and more moves follow, the next link is `/moves?after=MTppOjI`.
 
-**Cursor tokens are readable, editable positions.** They contain only the public move ID and grant no access. The server always filters by Zürich. It accepts no query fields or exactly one valid `after` or `before` ID token. Repeated, mixed, bare, empty, malformed or unknown fields return 400.
+**Cursor tokens are readable, editable positions.** They contain only the public move ID and grant no access. The server always filters by Zürich.
+
+Both `/moves` and `/moves-by-sku` validate the query with [MovePagination](src/Stock/MovePagination.kin). `#[AtMostOne('before', 'after', group: 'pagination')]` allows the first page without a cursor and rejects conflicting directions. Neither field treats blanks as missing. Repeated, mixed, bare, empty or unknown fields return 400. Before reading SQLite, `/moves` decodes the ID and `/moves-by-sku` verifies the signed cursor. Invalid tokens return 400.
 
 Use synthetic data only. Other local processes can read these labels without signing in. With the `http` and `bsqlite` packages cached as above, run on Linux:
 

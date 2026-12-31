@@ -1,0 +1,18 @@
+namespace App\Stock;
+
+#[Input(strict: true)]
+#[AtMostOne('before', 'after', group: 'pagination')]
+#[Record]
+final class MovePagination
+{
+    #[MaxCodePoints(1447)] public Option<String> $before;
+    #[MaxCodePoints(1447)] public Option<String> $after;
+
+    public function position(): (Bool, ?String)
+    {
+        return match ($this->before) {
+            Some($token) => (true, $token),
+            None => (false, match ($this->after) { Some($token) => $token, None => null }),
+        };
+    }
+}

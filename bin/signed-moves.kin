@@ -6,6 +6,7 @@ use Kin\Database\Query;
 use Kin\Database\RequestReadFailure;
 use Kin\Database\SignedCursor;
 use Kin\Database\SqliteReader;
+use Kin\Http\Fields;
 use Kin\Http\HttpFailure;
 use Kin\Http\Method;
 use Kin\Http\Query as HttpQuery;
@@ -15,6 +16,7 @@ use Kin\Http\Route;
 use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
+use App\Stock\MovePagination;
 
 #[Json] #[Row] #[Record] final class Move {
     public Int $id;
@@ -29,17 +31,19 @@ use Kin\Http\Server;
 #[Effects(Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead)]
 function moves(Request $request, RouteMatch<String> $hit, SignedCursor $cursors, SqliteReader $db): Result<Response, HttpFailure> {
     ?HttpQuery $query = match ($request->query()) { Ok($value) => $value, Err($error) => null };
-    if ($query == null || $query->fields()->count() > 1) { return Response::empty(400); }
+    if ($query == null) { return Response::empty(400); }
+    ?MovePagination $pagination = match ((new Fields($query))->validate<MovePagination>()) {
+        Ok($valid) => $valid, Err($errors) => null,
+    };
+    if ($pagination == null) { return Response::empty(400); }
+    ($backward, $incoming) = $pagination->position();
 
     $warehouse = $hit->action;
     $scope = [$warehouse];
     ?Cursor<String> $anchor = null;
-    $backward = false;
-    foreach ($query->fields() as $field) {
-        if ($field->name != 'before' && $field->name != 'after') { return Response::empty(400); }
-        $backward = $field->name == 'before';
+    if ($incoming != null) {
         $direction = match ($backward) { true => Direction::Before, false => Direction::After };
-        $anchor = match ($cursors->verifyString($field->value ?? '', direction: $direction,
+        $anchor = match ($cursors->verifyString($incoming, direction: $direction,
             purpose: 'sku.asc.id.desc.v1', scope: $scope)) {
             Ok($position) => $position,
             Err($error) => null,
