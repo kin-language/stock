@@ -48,7 +48,11 @@ enum Action {
 
 #[Input(strict: true)] #[Record] final class StockFilters {
     #[EmptyAsMissing] #[MaxCodePoints(65536)] public Option<String> $q;
-    #[Range(min: 1, max: 1)] public Option<Int> $low;
+    #[Equals(1)] public Option<Int> $low;
+}
+
+#[Input(strict: true)] #[Record] final class ResetReview {
+    #[Equals('yes')] public String $reset;
 }
 
 #[Input(strict: true)] #[Record] final class ReviewFields {
@@ -266,8 +270,13 @@ function review(Action $action, Session<ReviewSession> $session, Request $reques
         ?Query $fields = match ($request->form()) { Ok($form) => $form, Err($error) => null };
         if ($fields == null) { return keep(Response::empty(400)); }
         $redirect = Response::redirect($request, $request->url->withoutQuery())?;
-        if ($fields->encodeForm() == 'reset=yes') { return Ok(SessionReply::Destroy($redirect)); }
         $input = new Fields($fields);
+        if (!$fields->all('reset')->isEmpty()) {
+            return match ($input->validate<ResetReview>()) {
+                Ok($reset) => Ok(SessionReply::Destroy($redirect)),
+                Err($errors) => keep(Response::empty(400)),
+            };
+        }
         (?ReviewFields, List<FieldFailure>) $checked = match ($input->validate<ReviewFields>()) {
             Ok($valid) => ($valid, []),
             Err($errors) => (null, $errors),

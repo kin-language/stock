@@ -72,7 +72,7 @@ stock -i "$base/health"
 
 Use `stock "$base/stock"` or open `https://127.0.0.1:8443/stock` in a browser that trusts your development identity. Enter part of a SKU (case-sensitive), optionally check **Low stock only**, then select **Apply filters**. For example, `i` matches Mint and Ginger, but only Mint is low. Clear both controls and submit again to see all products.
 
-The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. `StockFilters` accepts an optional search term and an optional `low=1` checkbox. An omitted `q`, `q=` and a bare `q` all show every SKU that matches the checkbox. Duplicate or unknown keys and other checkbox values return 400.
+The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. `StockFilters` accepts an optional search term and uses `#[Equals(1)]` for the optional `low=1` checkbox. An omitted `q`, `q=` and a bare `q` all show every SKU that matches the checkbox. Duplicate or unknown keys and other checkbox values return 400.
 
 The typed `productSection` function builds a [product list](resources/views/components/products.kin.html) for each matching group in reorder priority, then above reserve. `Html::document` wraps the [overview](resources/views/stock/overview.kin.html) and [layout](resources/views/layouts/app.kin.html) in a complete page. Rebuild after editing the templates. The binary embeds them and needs no file grant.
 
@@ -159,7 +159,7 @@ Leave **Shelf count** blank to skip the comparison, or enter a whole number from
 
 After you review all three products, you can copy the reorder list one SKU per line. Choose **Reset review** to start again. A separate curl jar has its own progress.
 
-The [review form](resources/views/stock/review.kin.html) and inline reset form each use `{{ csrf }}` with `csrf: $session->csrf()`. Kin inserts a hidden `_token` on GET and verifies and removes it before the handler reads the POST. Stock accepts the current SKU with an optional count, or `reset=yes` alone. An outdated SKU returns 409 without advancing. A successful POST redirects with 303 to a fresh page, so reloading won’t repeat the write.
+The [review form](resources/views/stock/review.kin.html) and inline reset form each use `{{ csrf }}` with `csrf: $session->csrf()`. Kin inserts a hidden `_token` on GET and verifies and removes it before the handler reads the POST. Stock accepts the current SKU with an optional count, or `reset=yes` alone. The strict `ResetReview` record uses `#[Equals('yes')]`. A different value or a reset mixed with review fields returns 400 and keeps progress. An outdated SKU returns 409 without advancing. A successful POST redirects with 303 to a fresh page, so reloading won’t repeat the write.
 
 `/reorder/review` tracks progress through Cocoa, Coffee and Mint without changing balances or placing orders. GET shows the next SKU without starting a session. PATCH marks it reviewed and saves the next one. Once `nextSku` is `null`, further PATCH requests leave the count at three. PUT restarts the review with a new session ID. DELETE revokes it.
 
