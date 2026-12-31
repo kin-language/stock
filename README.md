@@ -7,6 +7,24 @@ kin build bin/stock.kin
 ./build/stock
 ```
 
+## Print the shift handover
+
+The [shift report](bin/shift.kin) lists empty shelves first, then products with a positive balance at or below reserve. Each SKU appears at most once.
+
+```sh
+kin bindings bin/shift.kin
+kin permissions bin/shift.kin
+kin build bin/shift.kin
+./build/shift
+```
+
+```text
+Out of stock: Cocoa
+Running low: Coffee, Mint
+```
+
+`kin bindings` shows how Kin fills `ShiftReport.$checks`: the `stock.replenishment` tag supplies `OutOfStock` and `RunningLow` in declaration order. Reverse the two classes in `#[Provide]` and rebuild to reverse the sections. An explicit `[]` prints `No replenishment checks configured`. Omitting the tagged provider instead gives a compile-time error. `kin permissions` lists only `Stdout`.
+
 ## Serve the reorder list locally (optional)
 
 [stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. Before building the HTTPS examples, run these commands from the **Kin compiler checkout** to cache the pinned crypto packages, native archive and listener dependencies for Blood 0.0.28:

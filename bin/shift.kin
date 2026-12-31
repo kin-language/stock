@@ -1,0 +1,58 @@
+use Kin\Cli\ExitStatus;
+use App\Stock\CaseReserve;
+use App\Stock\CoffeePricing;
+use App\Stock\Ledger;
+use App\Stock\ReorderPolicy;
+use App\Stock\Stock;
+use App\Stock\StockStatus;
+use App\Stock\UnitReserve;
+use function App\Stock\demoLedger;
+
+interface ReplenishmentCheck {
+    public function label(): String;
+    public function matches(Stock $item): Bool;
+}
+
+#[Record] final class OutOfStock implements ReplenishmentCheck {
+    public function label(): String { return 'Out of stock'; }
+    public function matches(Stock $item): Bool { return $item->balance() == 0; }
+}
+
+#[Record] final class RunningLow implements ReplenishmentCheck {
+    public function label(): String { return 'Running low'; }
+    public function matches(Stock $item): Bool {
+        return $item->balance() > 0 && $item->status() == StockStatus::Low;
+    }
+}
+
+final class ShiftReport {
+    public function __construct(#[Tag('stock.replenishment')] private readonly List<ReplenishmentCheck> $checks) {}
+
+    public function render(Ledger $book): String {
+        if ($this->checks->isEmpty()) { return "No replenishment checks configured\n"; }
+        $report = '';
+        foreach ($this->checks as $check) {
+            MutableList<String> $skus = [];
+            foreach ($book->items as $sku => $item) {
+                if ($check->matches($item)) { $skus[] = $sku; }
+            }
+            $report = $report . $check->label() . ': ' . $skus->freeze()->join(', ') . "\n";
+        }
+        return $report;
+    }
+}
+
+function shift(Ledger $book, #[Inject] ShiftReport $report): String {
+    return $report->render($book);
+}
+
+#[Provide(ReorderPolicy::class, CaseReserve::class)]
+#[Provide(ReorderPolicy::class, UnitReserve::class, when: CoffeePricing::class)]
+#[Provide(ReplenishmentCheck::class, [OutOfStock::class, RunningLow::class], tag: 'stock.replenishment')]
+#[Effects(Effect::Stdout)]
+?Ledger $ledger = match (demoLedger(caseSize: 3)) {
+    Ok($book) => $book,
+    Err($error) => null,
+};
+if ($ledger == null) { return ExitStatus::Failure; }
+echo shift($ledger);
