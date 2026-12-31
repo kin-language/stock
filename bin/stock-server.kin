@@ -47,7 +47,7 @@ enum Action {
 }
 
 #[Input(strict: true)] #[Record] final class StockFilters {
-    #[EmptyAsMissing] #[MaxCodePoints(65536)] public Option<String> $q;
+    #[TrimAscii] #[EmptyAsMissing] #[MaxCodePoints(65536)] public Option<String> $q;
     #[Equals(1)] public Option<Int> $low;
 }
 

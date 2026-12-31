@@ -88,7 +88,7 @@ stock -i "$base/health"
 
 Use `stock "$base/stock"` or open `https://127.0.0.1:8443/stock` in a browser that trusts your development identity. Enter part of a SKU (case-sensitive), optionally check **Low stock only**, then select **Apply filters**. For example, `i` matches Mint and Ginger, but only Mint is low. Clear both controls and submit again to see all products.
 
-The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. `StockFilters` accepts an optional search term and uses `#[Equals(1)]` for the optional `low=1` checkbox. An omitted `q`, `q=` and a bare `q` all show every SKU that matches the checkbox. Duplicate or unknown keys and other checkbox values return 400.
+The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. `StockFilters` uses `#[TrimAscii]` before `#[EmptyAsMissing]`, so `?q=+Mint+` searches for `Mint`. An omitted `q`, a bare `q`, `q=` and `q=+++` all show every SKU that matches the checkbox. The optional `low=1` checkbox uses `#[Equals(1)]`. Duplicate or unknown keys and other checkbox values return 400.
 
 The typed `productSection` function builds a [product list](resources/views/components/products.kin.html) for each matching group in reorder priority, then above reserve. `Html::document` wraps the [overview](resources/views/stock/overview.kin.html) and [layout](resources/views/layouts/app.kin.html) in a complete page. Rebuild after editing the templates. The binary embeds them and needs no file grant.
 
