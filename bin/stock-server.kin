@@ -11,6 +11,7 @@ use Kin\Http\LinkFailure;
 use Kin\Http\LocalUrl;
 use Kin\Http\Method;
 use Kin\Http\Query;
+use Kin\Http\QueryField;
 use Kin\Http\Request;
 use Kin\Http\Response;
 use Kin\Http\Route;
@@ -43,6 +44,16 @@ enum Action {
 
 #[Input(strict: true)] #[Record] final class BalanceFields {
     #[MaxCodePoints(65536)] public String $sku;
+}
+
+#[Input(strict: true)] #[Record] final class StockFilters {
+    #[EmptyAsMissing] #[MaxCodePoints(65536)] public Option<String> $q;
+    #[Range(min: 1, max: 1)] public Option<Int> $low;
+}
+
+#[Input(strict: true)] #[Record] final class ReviewFields {
+    #[MaxCodePoints(1024)] public String $sku;
+    #[EmptyAsMissing] #[Range(min: 0, max: 9999)] public Option<Int> $count;
 }
 
 #[Json] #[Record] final class ReviewNotice {
@@ -106,18 +117,19 @@ function stockView(Inventory $inventory, String $term, Bool $lowOnly, Bool $show
 }
 
 function summary(Inventory $inventory, Query $fields, Bool $showThresholds): Result<Response, HttpFailure> {
-    ?String $term = null;
-    $lowOnly = false;
-    foreach ($fields->fields() as $field) {
-        if ($field->name == 'q' && $term == null) {
-            $term = $field->value ?? '';
-        } else if ($field->name == 'low' && !$lowOnly && ($field->value ?? '') == '1') {
-            $lowOnly = true;
-        } else {
-            return Response::text('Invalid stock filters', status: 400);
-        }
+    // Older search links use a bare ?q for an empty search. Keep duplicates intact.
+    $query = $fields;
+    if (match ($fields->all('q')[0]) { Some($field) => $field->value == null, None => false }) {
+        $query = match (Query::fromFields($fields->fields()->map(fn ($field) => match ($field->name == 'q') {
+            true => new QueryField('q', ''), false => $field,
+        }))) { Ok($normalized) => $normalized, Err($error) => $fields };
     }
-    return match (stockView($inventory, $term ?? '', $lowOnly, $showThresholds)) {
+    ?StockFilters $filters = match ((new Fields($query))->validate<StockFilters>()) {
+        Ok($valid) => $valid,
+        Err($errors) => null,
+    };
+    if ($filters == null) { return Response::text('Invalid stock filters', status: 400); }
+    return match (stockView($inventory, $filters->q ?? '', ($filters->low ?? 0) == 1, $showThresholds)) {
         Ok($view) => Response::html($view),
         Err($error) => Response::empty(500),
     };
@@ -255,30 +267,34 @@ function review(Action $action, Session<ReviewSession> $session, Request $reques
         if ($fields == null) { return keep(Response::empty(400)); }
         $redirect = Response::redirect($request, $request->url->withoutQuery())?;
         if ($fields->encodeForm() == 'reset=yes') { return Ok(SessionReply::Destroy($redirect)); }
-        if ($fields->all('sku')->count() != 1 || $fields->fields()->count() != 1 + $fields->all('count')->count()) {
-            return keep(Response::empty(400));
+        $input = new Fields($fields);
+        (?ReviewFields, List<FieldFailure>) $checked = match ($input->validate<ReviewFields>()) {
+            Ok($valid) => ($valid, []),
+            Err($errors) => (null, $errors),
+        };
+        ($submission, $errors) = $checked;
+        foreach ($errors as $error) {
+            if ($error == FieldFailure::UnexpectedFields) { return keep(Response::empty(400)); }
         }
-        ?String $sku = match ($fields->all('sku')[0]) { Some($field) => $field->value, None => null };
+        ?String $sku = match ($submission) {
+            ReviewFields $valid => $valid->sku,
+            null => match ($fields->single('sku')) {
+                Ok($entry) => match ($entry) { Some($field) => $field->value, None => null },
+                Err($error) => null,
+            },
+        };
         if ($sku == null) { return keep(Response::empty(400)); }
         if ($sku != $review->nextSku) { return keep(Response::text('Review changed. Reload the review page.', status: 409)); }
-        $input = new Fields($fields);
-        (?Int, ?FieldFailure) $checked = match ($input->integer('count', 0, 9999)) {
-            Ok($count) => ($count, null),
-            Err(FieldFailure::Missing($name)) => (null, null),
-            Err(FieldFailure::EmptyValue($name)) => (null, null),
-            Err($error) => (null, $error),
-        };
-        ($count, $failure) = $checked;
-        if ($failure != null) {
-            return match (FormFeedback::fromFields('stock.review', $input, [$failure], remember: ['count'])) {
+        if ($submission == null) {
+            return match (FormFeedback::fromFields('stock.review', $input, $errors, remember: ['count'])) {
                 Ok($feedback) => Ok(SessionReply::Save($redirect, new ReviewSession($review, notice: new ReviewNotice($sku, feedback: $feedback)))),
                 Err($error) => keep(Response::empty(500)),
             };
         }
-        ?Int $difference = null;
-        if ($count != null) {
-            $difference = match ($rows[$review->reviewed]) { Some($row) => $count - $row->value->balance(), None => null };
-        }
+        ?Int $difference = match ($submission->count) {
+            Some($count) => match ($rows[$review->reviewed]) { Some($row) => $count - $row->value->balance(), None => null },
+            None => null,
+        };
         $next = ReorderReview::at($rows, $review->reviewed + 1);
         return Ok(SessionReply::Save($redirect, new ReviewSession($next, notice: new ReviewNotice($sku, difference: $difference))));
     }

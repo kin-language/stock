@@ -72,7 +72,9 @@ stock -i "$base/health"
 
 Use `stock "$base/stock"` or open `https://127.0.0.1:8443/stock` in a browser that trusts your development identity. Enter part of a SKU (case-sensitive), optionally check **Low stock only**, then select **Apply filters**. For example, `i` matches Mint and Ginger, but only Mint is low. Clear both controls and submit again to see all products.
 
-The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. The typed `productSection` function builds a [product list](resources/views/components/products.kin.html) for each matching group in reorder priority, then above reserve. `Html::document` wraps the [overview](resources/views/stock/overview.kin.html) and [layout](resources/views/layouts/app.kin.html) in a complete page. Rebuild after editing the templates. The binary embeds them and needs no file grant.
+The GET form keeps the filters in the URL. `Request::formQuery()` reads `+` as a space and `%2B` as a literal plus. `StockFilters` accepts an optional search term and an optional `low=1` checkbox. An omitted `q`, `q=` and a bare `q` all show every SKU that matches the checkbox. Duplicate or unknown keys and other checkbox values return 400.
+
+The typed `productSection` function builds a [product list](resources/views/components/products.kin.html) for each matching group in reorder priority, then above reserve. `Html::document` wraps the [overview](resources/views/stock/overview.kin.html) and [layout](resources/views/layouts/app.kin.html) in a complete page. Rebuild after editing the templates. The binary embeds them and needs no file grant.
 
 Choose **Review low stock** to review the full reorder list. From there, **Search stock** returns to the unfiltered overview and focuses the SKU field. Switching pages uses `LocalUrl` links and keeps your review progress.
 
@@ -129,7 +131,7 @@ client "$base/stock?q=i&low=1"  # Mint shows only its balance
 
 `/balance` reads one nonempty, case-sensitive `sku` without changing the ledger. GET and HEAD use `query()` only. POST reads only the body with `form()` or `json<BalanceLookup>()`. URL-encoded POST needs one `_token` field instead of the token header. Kin removes that field before dispatch. JSON uses the header as usual.
 
-Query and form lookups share `$input->validate<BalanceFields>()`. `#[Input(strict: true)]` rejects extra keys. The 65,536-code-point ceiling matches the request head’s byte limit so even a long, unknown SKU still reaches the ledger and returns 404. The review form uses `Fields::integer` separately because its shelf count can be absent or blank.
+Query and form lookups share `$input->validate<BalanceFields>()`. `#[Input(strict: true)]` rejects extra keys. The 65,536-code-point ceiling matches the request head’s byte limit so even a long, unknown SKU still reaches the ledger and returns 404.
 
 ```sh
 stock "$base/balance?sku=Tea"
@@ -150,6 +152,8 @@ After CSRF validation, missing, duplicate, extra or malformed SKU fields return 
 Open `https://127.0.0.1:8443/review` in a browser that trusts the development certificate. Each product’s table shows units received, sold and on hand alongside its reorder threshold. For Coffee, 9 units received minus 4 sold leaves 5 on hand, exactly at its reorder threshold.
 
 Leave **Shelf count** blank to skip the comparison, or enter a whole number from 0 to 9999. Try `007` for Cocoa. Stock keeps Cocoa open and shows the error and your entry once. Correct it to `7` to see the difference from the ledger (7 units). The comparison never changes inventory.
+
+`ReviewFields` requires a SKU and validates `count` as `Option<Int>` with `#[EmptyAsMissing]`. Omitting the field or submitting `count=` skips the comparison. `count=0` compares against zero, while a bare or repeated `count` produces an error.
 
 `FormFeedback::fromFields` uses `remember: ['count']` on the decoded form body. Stock gets the current SKU from review progress and escapes the old count in the form. Only the next `GET /review` displays the error or confirmation and calls `SessionReply::ConsumeFlash`. Refreshing keeps your progress. The JSON endpoint shares progress without showing or consuming the notice.
 
