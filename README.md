@@ -43,7 +43,7 @@ Running low: Coffee, Mint
 
 ## Serve the reorder list locally (optional)
 
-[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. Before building the HTTPS examples, run these commands from the **Kin compiler checkout** to cache the pinned crypto packages, native archive and listener dependencies for Blood 0.0.28:
+[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. Before building the HTTPS examples, run these commands from the **Kin compiler checkout** to cache the pinned crypto packages, native archive and listener dependencies for Blood 0.0.29:
 
 ```sh
 blood pkg fetch
@@ -53,7 +53,7 @@ blood pkg add tls.awslc --dry-run
 
 Both dry runs report `authority approval required` (exit 3) after caching the sources. This is expected. Leave the compiler manifest unchanged. Kin supplies the grants for the frozen build. Return to the **Stock project root** before continuing.
 
-**Development only.** `Server::serveHttps` uses Blood’s `tls.awslc` provider for TLS 1.3. Blood 0.0.28’s AWS-LC TLS integration remains unaudited. Use OpenSSL to create a disposable one-day identity outside the repository. The server needs a certificate for IP `127.0.0.1` and a matching, owner-only PKCS#8 key. Use absolute paths without symlinks. Invalid identities exit with status 2 before binding.
+**Development only.** `Server::serveHttps` uses Blood’s `tls.awslc` provider for TLS 1.3. Blood 0.0.29’s AWS-LC TLS integration remains unaudited. Use OpenSSL to create a disposable one-day identity outside the repository. The server needs a certificate for IP `127.0.0.1` and a matching, owner-only PKCS#8 key. Use absolute paths without symlinks. Invalid identities exit with status 2 before binding.
 
 ```sh
 kin permissions bin/stock-server.kin
@@ -265,7 +265,7 @@ On a fresh server, `X-Stock-Cache` reads `miss`, `hit`, then `miss`. Reads do no
 
 [stock-summary-valkey](bin/stock-summary-valkey.kin) serves the same public JSON on port 8087. Use the local command above unless you need multiple listeners to share entries. Only this variant needs Valkey, a password and outbound TLS.
 
-For an offline build, first cache `http` and `tls.awslc` as above and run `blood pkg add redis --dry-run` in the Kin compiler checkout. Blood 0.0.28 caches the package before reporting `authority approval required` (exit 3). Return to Stock to inspect and build without contacting a store:
+For an offline build, first cache `http` and `tls.awslc` as above and run `blood pkg add redis --dry-run` in the Kin compiler checkout. Blood 0.0.29 caches the package before reporting `authority approval required` (exit 3). Return to Stock to inspect and build without contacting a store:
 
 ```sh
 kin permissions bin/stock-summary-valkey.kin
@@ -538,7 +538,9 @@ A missing match, busy database or failed read or update exits with status 1. No 
 
 [bin-server](bin/bin-server.kin) is a separate stateless HTTP demo. Each `GET /bin?sku=Coffee` uses the request’s `SqliteReader` to read one committed Zürich assignment. The next request sees a newly committed move even on the same connection. `/health` returns 204 without querying SQLite.
 
-`GET /bin-pair?sku=Coffee&sku=Mint` reports both labels in request order. It runs one lookup per SKU inside `$db->readTransaction`, so a swap that commits between lookups cannot mix labels from different revisions. If either lookup fails, the server returns no partial report. Both routes read `BinLabel` rows and display `Unassigned` for a null label.
+`GET /bin-pair?sku=Coffee&sku=Mint` reports both labels in request order. The strict `BinPair` record uses `#[Count(min: 2, max: 2)]` and `#[Distinct]` on a `List<String>`. Repeat `sku` without brackets. Lookups preserve case and whitespace: `Coffee` and `%43offee` decode to the same SKU, but `%20Coffee` is a different SKU. Only the JSON importer trims assignments.
+
+The server runs one lookup per SKU inside `$db->readTransaction`, so a swap that commits between lookups cannot mix labels from different revisions. If either lookup fails, the server returns no partial report. Both routes read `BinLabel` rows and display `Unassigned` for a null label.
 
 `GET /moves` returns JSON with up to ten Zürich audit entries in descending ID order. Each item exposes only `id` and `sku`. A fresh warehouse returns `{"items":[],"links":{}}` until the HTTPS writer below records a move. Follow the relative `links.next` and `links.previous` URLs when present. For example, if the last visible ID is 2 and more moves follow, the next link is `/moves?after=MTppOjI`.
 

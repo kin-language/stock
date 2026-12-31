@@ -20,6 +20,10 @@ use App\Stock\MovePagination;
 
 enum Action { case Health; case Lookup; case Pair; case Moves; }
 
+#[Input(strict: true)] #[Record] final class BinPair {
+    #[Count(min: 2, max: 2)] #[MaxCodePoints(65536)] #[Distinct] public List<String> $sku;
+}
+
 #[Json] #[Row] #[Record] final class PublicMove {
     public Int $id;
     public String $sku;
@@ -103,17 +107,15 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
         }
         return Response::json(new MovePage($items, $links->freeze()));
     }
-    $skus = $fields->all('sku');
-    $sku = match ($skus[0]) { Some($field) => $field->value ?? '', None => '' };
-    if ($sku->isEmpty()) { return Response::empty(400); }
-
     if ($hit->action == Action::Pair) {
-        if ($fields->fields()->count() != 2) { return Response::empty(400); }
-        $other = match ($skus[1]) { Some($field) => $field->value ?? '', None => '' };
-        if ($other->isEmpty() || $other == $sku) { return Response::empty(400); }
+        ?BinPair $pair = match ((new Fields($fields))->validate<BinPair>()) {
+            Ok($valid) => $valid, Err($errors) => null,
+        };
+        if ($pair == null) { return Response::empty(400); }
+        $skus = $pair->sku;
         $report = $db->readTransaction<String, String>(fn ($tx) {
             $text = '';
-            foreach ([$sku, $other] as $name) {
+            foreach ($skus as $name) {
                 $row = $tx->one<BinLabel>(
                     Query::table('bins')->where('warehouse', 'Zürich')->where('sku', $name),
                 )?;
@@ -136,6 +138,8 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
     }
 
     if ($fields->fields()->count() != 1) { return Response::empty(400); }
+    $sku = match ($fields->all('sku')[0]) { Some($field) => $field->value ?? '', None => '' };
+    if ($sku->isEmpty()) { return Response::empty(400); }
     $bin = $db->liveOne<BinLabel>(
         Query::table('bins')->where('warehouse', 'Zürich')->where('sku', $sku),
     );
