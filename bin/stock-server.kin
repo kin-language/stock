@@ -41,6 +41,10 @@ enum Action {
     public String $sku;
 }
 
+#[Input(strict: true)] #[Record] final class BalanceFields {
+    #[MaxCodePoints(65536)] public String $sku;
+}
+
 #[Json] #[Record] final class ReviewNotice {
     public String $sku;
     #[DefaultValue(null)] public ?Int $difference;
@@ -135,10 +139,10 @@ function balance(Inventory $inventory, String $sku): Result<Response, HttpFailur
 }
 
 function balanceFields(Inventory $inventory, Query $fields): Result<Response, HttpFailure> {
-    if ($fields->fields()->count() != 1) { return Response::empty(400); }
-    return match ($fields->all('sku')[0]) {
-        Some($field) => balance($inventory, $field->value ?? ''),
-        None => Response::empty(400),
+    $input = new Fields($fields);
+    return match ($input->validate<BalanceFields>()) {
+        Ok($lookup) => balance($inventory, $lookup->sku),
+        Err($errors) => Response::empty(400),
     };
 }
 

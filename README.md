@@ -129,6 +129,8 @@ client "$base/stock?q=i&low=1"  # Mint shows only its balance
 
 `/balance` reads one nonempty, case-sensitive `sku` without changing the ledger. GET and HEAD use `query()` only. POST reads only the body with `form()` or `json<BalanceLookup>()`. URL-encoded POST needs one `_token` field instead of the token header. Kin removes that field before dispatch. JSON uses the header as usual.
 
+Query and form lookups share `$input->validate<BalanceFields>()`. `#[Input(strict: true)]` rejects extra keys. The 65,536-code-point ceiling matches the request head’s byte limit so even a long, unknown SKU still reaches the ledger and returns 404. The review form uses `Fields::integer` separately because its shelf count can be absent or blank.
+
 ```sh
 stock "$base/balance?sku=Tea"
 # Tea: 7
