@@ -7,6 +7,19 @@ kin build bin/stock.kin
 ./build/stock
 ```
 
+## Preview one movement
+
+[Preview a movement](bin/preview-movement.kin) against a fresh copy of the demo ledger. Each command starts with five units of Coffee and prints the resulting balance without saving anything.
+
+```sh
+kin build bin/preview-movement.kin
+printf '%s' 'action=receipt&sku=Coffee&units=3' | ./build/preview-movement --allow-stdin  # Coffee: 8
+printf '%s' 'action=sale&sku=Coffee&units=3' | ./build/preview-movement --allow-stdin     # Coffee: 2
+printf '%s' 'action=sellout&sku=Coffee' | ./build/preview-movement --allow-stdin          # Coffee: 0
+```
+
+Pipe one URL-encoded form of at most 1,024 bytes, without a trailing newline. `$fields->validate<Receive | Sell | SellOut>(by: 'action')` selects one strict record. Receipts and sales require 1 to 9999 units. Sellout rejects even `units=`. Missing, repeated or unknown actions fail without trying another record. The ledger rejects unknown SKUs and sales beyond the available balance.
+
 ## Print the shift handover
 
 The [shift report](bin/shift.kin) lists empty shelves first, then products with a positive balance at or below reserve. Each SKU appears at most once.

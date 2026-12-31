@@ -1,0 +1,66 @@
+use Kin\Cli\ExitStatus;
+use Kin\Http\Fields;
+use Kin\Http\Query;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+use App\Stock\CaseReserve;
+use App\Stock\CoffeePricing;
+use App\Stock\Ledger;
+use App\Stock\Movement;
+use App\Stock\ReorderPolicy;
+use App\Stock\SkuRow;
+use App\Stock\UnitReserve;
+use function App\Stock\demoLedger;
+use function App\Stock\receipt;
+use function App\Stock\sale;
+
+#[Input(strict: true)] #[Record] final class Receive {
+    #[Equals('receipt')] public String $action;
+    #[MaxCodePoints(64)] public String $sku;
+    #[Range(min: 1, max: 9999)] public Int $units;
+}
+
+#[Input(strict: true)] #[Record] final class Sell {
+    #[Equals('sale')] public String $action;
+    #[MaxCodePoints(64)] public String $sku;
+    #[Range(min: 1, max: 9999)] public Int $units;
+}
+
+#[Input(strict: true)] #[Record] final class SellOut {
+    #[Equals('sellout')] public String $action;
+    #[MaxCodePoints(64)] public String $sku;
+}
+
+function movement(Fields $fields): ?SkuRow<Movement<Int>> {
+    return match ($fields->validate<Receive | Sell | SellOut>(by: 'action')) {
+        Ok(Receive $item) => receipt($item->sku, $item->units),
+        Ok(Sell $item) => sale($item->sku, $item->units),
+        Ok(SellOut $item) => new SkuRow<Movement<Int>>($item->sku, Movement::SellOut),
+        Err($errors) => null,
+    };
+}
+
+#[Provide(ReorderPolicy::class, CaseReserve::class)]
+#[Provide(ReorderPolicy::class, UnitReserve::class, when: CoffeePricing::class)]
+#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+?SkuRow<Movement<Int>> $entry = match (Stdin::readText(maxBytes: 1024)) {
+    Ok($body) => match (Query::parseForm($body)) {
+        Ok($query) => movement(new Fields($query)),
+        Err($error) => null,
+    },
+    Err($error) => null,
+};
+if ($entry == null) {
+    Stderr::write("Expected action, sku and units (1 to 9999) for receipt or sale, or just action and sku for sellout.\n");
+    return ExitStatus::Failure;
+}
+?Ledger $ledger = match (demoLedger(caseSize: 3)) { Ok($book) => $book, Err($error) => null };
+if ($ledger == null) { return ExitStatus::Failure; }
+$next = $ledger->post($entry);
+if ($next->rejections->count() != $ledger->rejections->count()) {
+    Stderr::write("Unknown SKU or insufficient stock.\n");
+    return ExitStatus::Failure;
+}
+?Int $balance = match ($next->items[$entry->sku]) { Some($stock) => $stock->balance(), None => null };
+if ($balance == null) { return ExitStatus::Failure; }
+echo "{$entry->sku}: {$balance}\n";
