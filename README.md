@@ -417,6 +417,8 @@ The [fifth migration](database/migrations/warehouse/0005_create_move_reviews.kin
 
 The [sixth migration](database/migrations/warehouse/0006_index_move_history.kin) indexes `bin_moves` by warehouse, SKU and descending move ID. This matches the warehouse filter and `sku ASC, id DESC` order in `history-by-sku`, so SQLite can read a warehouse’s moves in report order without a separate sort.
 
+The [seventh migration](database/migrations/warehouse/0007_create_product_barcodes.kin) adds a shared product catalog. `products.sku` is a `stringId` of 1–64 UTF-8 bytes. `barcodes.sku` inherits that limit through `foreignStringId`. Each barcode has its own `stringId` of 1–32 bytes, so several codes can refer to one product. Existing bins and moves need no catalog entry.
+
 Each SQLite demo uses [warehouse.py](examples/warehouse.py) to create a **new, empty WAL database** in a private temporary directory. It runs `kin migrate apply warehouse --allow-sqlite-migrate=warehouse=PATH` before loading the [sample rows](examples/bins.sql). Only the migration command gets that grant. The helper refuses a nonempty directory, so use a fresh fixture rather than an existing database.
 
 The example below checks migration status with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
@@ -437,6 +439,7 @@ kin migrate plan warehouse
     # applied 4 add_move_reason
     # applied 5 create_move_reviews
     # applied 6 index_move_history
+    # applied 7 create_product_barcodes
     chmod 400 "$dir/bins.db"
     ./build/bins-sqlite --allow-sqlite-read=warehouse="$dir/bins.db"
 )
@@ -445,6 +448,26 @@ kin migrate plan warehouse
 The query binds `Zürich` as the warehouse, so Basel’s Coffee row stays out. A missing SKU defaults to `Main`, SQL `NULL` means `Unassigned`, and the text `0` stays `0`. Duplicate SKUs in the selected warehouse, invalid rows or more than 1,000 matches fail the whole report with status 1.
 
 Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither the snapshot nor its parent directory may be group- or world-writable. Kin rejects invalid grants, symlinks and snapshots with `-wal`, `-shm` or `-journal` siblings with status 2. The HTTPS server still uses the demo ledger and needs no SQLite grant.
+
+### Scan a product barcode
+
+[scan-barcode](bin/scan-barcode.kin) joins `barcodes` to `products` by SKU. The scanner compares the code exactly, including leading zeroes and case. Try these lookups from the project root:
+
+```sh
+kin build bin/scan-barcode.kin
+(
+    set -e
+    dir=$(mktemp -d)
+    trap 'rm -f "$dir/bins.db" "$dir/bins.db-wal" "$dir/bins.db-shm"; rmdir "$dir"' EXIT
+    python3 examples/warehouse.py "$dir/bins.db"
+    live="--allow-sqlite-live-read=warehouse=$dir/bins.db"
+    ./build/scan-barcode "$live" -- 00042  # Coffee: House blend
+    ./build/scan-barcode "$live" -- 00043  # Coffee: House blend
+    ./build/scan-barcode "$live" -- 42     # Mint: Peppermint tea
+)
+```
+
+Only the fixture creates products. The scanner needs live-read access alone. An unknown code exits with status 1. An empty code or one longer than 32 bytes exits with status 2. The lookup uses `liveOne`; `livePage` still requires an integer ID as its final sort key, so it cannot page directly by product SKU.
 
 ## Import bin assignments
 

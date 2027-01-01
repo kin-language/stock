@@ -1,0 +1,13 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('products', [
+        Schema::stringId('sku', maxBytes: 64),
+        Schema::text('name'),
+    ]),
+    Schema::create('barcodes', [
+        Schema::stringId('code', maxBytes: 32),
+        Schema::foreignStringId('sku', 'products', 'sku'),
+    ]),
+    Schema::index('barcodes', 'barcodes_by_sku', ['sku']),
+];
