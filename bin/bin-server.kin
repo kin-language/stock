@@ -167,7 +167,7 @@ return match (Router::create([
     new Route(Method::Get, '/bin-pair', Action::Pair),
 ])) {
     Err($failure) => ExitStatus::Failure,
-    Ok($router) => match (Server::serve(handle(...), router: $router, database: 'warehouse',
+    Ok($router) => match (Server::serve(handle(...), router: $router, database: 'warehouse', reuseReaders: true,
         listen: '127.0.0.1:8080', maxConnections: 4, maxHandlers: 2,
         maxRequestsPerConnection: 100, idleTimeoutMs: 3000,
         maxBodyBytes: 1024, readTimeoutMs: 5000, writeTimeoutMs: 5000, drainTimeoutMs: 2000)) {

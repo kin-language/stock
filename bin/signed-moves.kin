@@ -105,7 +105,7 @@ function handle(Request $request, Router<String> $router, CursorRoute $route, Sq
 #[Effects(Effect::HttpsListen, Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead, Effect::HttpSqliteRead)]
 return match (Router::create([new Route(Method::Get, '/moves-by-sku', 'Zürich', name: 'moves.by-sku')])) {
     Err($error) => ExitStatus::Failure,
-    Ok($router) => match (Server::serveHttps(handle(...), router: $router, database: 'warehouse',
+    Ok($router) => match (Server::serveHttps(handle(...), router: $router, database: 'warehouse', reuseReaders: true,
         cursorKey: 'STOCK_CURSOR_KEY', cursorRoute: 'moves.by-sku', listen: '127.0.0.1:8445', identity: 'stock',
         maxConnections: 4, maxHandlers: 2, maxBodyBytes: 1024, handshakeTimeoutMs: 3000,
         readTimeoutMs: 5000, writeTimeoutMs: 5000, drainTimeoutMs: 2000)) {

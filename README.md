@@ -629,6 +629,8 @@ A missing match, busy database or failed read or update exits with status 1. No 
 
 [bin-server](bin/bin-server.kin) is a separate stateless HTTP demo. Each `GET /bin?sku=Coffee` uses the request’s `SqliteReader` to read one committed Zürich assignment. The next request sees a newly committed move even on the same connection. `/health` returns 204 without querying SQLite.
 
+Both this server and the [signed move feed](bin/signed-moves.kin) set `reuseReaders: true`. Each listener opens one SQLite reader per handler before binding its port. With two handlers, both readers must open or the listener exits without serving even `/health`. `kin permissions` reports `maxReaders: 2`. Reuse keeps the connection open, not the previous request’s snapshot. On shutdown the workers finish running queries and close their readers.
+
 `GET /bin-pair?sku=Coffee&sku=Mint` reports both labels in request order. The strict `BinPair` record uses `#[Count(min: 2, max: 2)]` and `#[Distinct]` on a `List<String>`. Repeat `sku` without brackets. Lookups preserve case and whitespace: `Coffee` and `%43offee` decode to the same SKU, but `%20Coffee` is a different SKU. Only the JSON importer trims assignments.
 
 The server runs one lookup per SKU inside `$db->readTransaction`, so a swap that commits between lookups cannot mix labels from different revisions. If either lookup fails, the server returns no partial report. Both routes read `BinLabel` rows and display `Unassigned` for a null label.
