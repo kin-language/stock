@@ -498,15 +498,19 @@ The last command starts at `42`, inclusive. `ProductRelation::Barcodes->where('c
 
 The sheet accepts **1,000 products and matching barcodes combined**, with at most **400 matching barcodes** across all pages. For example, 600 products with 400 matching codes fit exactly. The lookahead row that tells Kin another page exists does not count toward the limit. Exceeding either limit exits with status 1 before the command prints any rows.
 
-### Print pick lists by destination
+### Pick by destination or by SKU
 
 [pick-lists](bin/pick-lists.kin) reads a batch from a [separate picking database](database/migrations/picking/0001_create_pick_lists.kin). The outer `with()` loads each list’s lines in ID order. The inner `with()` follows `BelongsTo` to the product for each line. Zürich and Basel both need Coffee, so the report reads that product once and prints the right quantity on each list.
 
-Run from the project root. This creates a temporary database and leaves the warehouse alone:
+For a trip through the shelves, [pick-queue](bin/pick-queue.kin) puts all lines for the same SKU together. It starts at `pick_lines` and chains two `with()` calls. One follows `sku` to the product and the other follows `list_id` to the destination. Bern has no lines, so it appears only in the destination report.
+
+Run both reports from the project root. This creates a temporary database and leaves the warehouse alone:
 
 ```sh
 kin permissions bin/pick-lists.kin
 kin build bin/pick-lists.kin
+kin permissions bin/pick-queue.kin
+kin build bin/pick-queue.kin
 python3 - <<'PY'
 import sqlite3, subprocess, tempfile
 from pathlib import Path
@@ -523,11 +527,12 @@ with tempfile.TemporaryDirectory() as directory:
         PRAGMA foreign_keys=ON;
         INSERT INTO products VALUES ('Coffee', 'House blend'), ('Mint', 'Peppermint tea');
         INSERT INTO pick_lists VALUES (1, 'Zürich'), (2, 'Bern'), (3, 'Basel');
-        INSERT INTO pick_lines VALUES (1, 1, 'Coffee', 6), (2, 3, 'Coffee', 2), (3, 1, 'Mint', 4);
+        INSERT INTO pick_lines VALUES (1, 1, 'Coffee', 6), (2, 1, 'Mint', 4), (3, 3, 'Coffee', 2);
     """)
     db.close()
-    subprocess.run(['./build/pick-lists', f'--allow-sqlite-live-read=picking={path}',
-                    '--allow-sqlite-read-scope=picking'], check=True)
+    for command in ['pick-lists', 'pick-queue']:
+        subprocess.run([f'./build/{command}', f'--allow-sqlite-live-read=picking={path}',
+                        '--allow-sqlite-read-scope=picking'], check=True)
 PY
 ```
 
@@ -539,9 +544,12 @@ List 2: Bern
   No items
 List 3: Basel
   2 × Coffee: House blend
+6 × Coffee: House blend → List 1: Zürich
+2 × Coffee: House blend → List 3: Basel
+4 × Mint: Peppermint tea → List 1: Zürich
 ```
 
-`kin permissions` shows `lines` and `lines.product`. The report uses at most three queries in one snapshot. More than 100 lists or 256 lines across the batch fails with status 1 before any list prints.
+`kin permissions` shows `lines` and `lines.product` for the nested report, and `product` and `list` for the queue. Each command runs at most three queries in one snapshot and accepts up to 256 lines. The destination report counts all lists toward its 100-list limit. The queue counts only distinct lists referenced by a line. If either limit is exceeded, that command exits with status 1 before printing any rows.
 
 ## Import bin assignments
 

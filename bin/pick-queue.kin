@@ -1,0 +1,58 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+use App\Stock\Product;
+
+enum LineRelation {
+    #[BelongsTo('pick_lines.sku', 'products.sku')]
+    case Product;
+    #[BelongsTo('pick_lines.list_id', 'pick_lists.id')]
+    case PickList;
+}
+
+#[Row] #[Record] final class PickDestination {
+    public Int $id;
+    public String $destination;
+}
+
+#[Row] #[Record] final class QueueLine {
+    public Int $units;
+    public Option<Product> $product;
+    public Option<PickDestination> $list;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$queue = Sqlite::readTransaction<List<QueueLine>, String>('picking', fn ($tx) {
+    $lines = $tx->all<QueueLine>(Query::table('pick_lines')->orderBy('sku')->orderBy('list_id')
+        ->with(product: LineRelation::Product, maxRows: 256)
+        ->with(list: LineRelation::PickList, maxRows: 100), maxRows: 256)?;
+    return Ok($lines);
+});
+
+($lines, $problem) = match ($queue) {
+    Ok($rows) => ($rows, ''),
+    Err(ReadTransactionFailure::Busy) => ([], "Picking database is busy\n"),
+    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "Queue exceeds 256 lines or 100 referenced lists\n",
+        false => "Could not read pick queue\n",
+    }),
+    Err($error) => ([], "Could not read pick queue\n"),
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+foreach ($lines as $line) {
+    $item = match ($line->product) {
+        Some($product) => "{$product->sku}: {$product->name}",
+        None => 'Missing product',
+    };
+    $target = match ($line->list) {
+        Some($list) => "List {$list->id}: {$list->destination}",
+        None => 'Missing list',
+    };
+    echo "{$line->units} × {$item} → {$target}\n";
+}
