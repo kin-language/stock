@@ -1,3 +1,4 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
@@ -19,10 +20,18 @@ enum ProductRelation {
     public List<Barcode> $barcodes;
 }
 
-#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+// Barcode IDs are nonempty, so the empty lower bound includes every code.
+$from = $args[1] ?? '';
+if (!$args->isEmpty() && ($args->count() != 2 || ($args[0] ?? '') != '--from' || $from->isEmpty() || $from->byteLength() > 32)) {
+    Stderr::write("Usage: barcode-sheet [-- --from CODE]\n");
+    return ExitStatus::Usage;
+}
 $sheet = Sqlite::readTransaction<List<ProductCodes>, String>('warehouse', fn ($tx) {
     $products = $tx->all<ProductCodes>(Query::table('products')->orderBy('sku')
-        ->with(barcodes: ProductRelation::Barcodes, maxRows: 400), maxRows: 100)?;
+        ->with(barcodes: ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code'),
+            maxRows: 400), maxRows: 100)?;
     return Ok($products);
 });
 
@@ -41,7 +50,7 @@ if (!$problem->isEmpty()) {
 }
 foreach ($rows as $row) {
     $codes = match ($row->barcodes->isEmpty()) {
-        true => 'No barcode',
+        true => match ($from->isEmpty()) { true => 'No barcode', false => 'No matching barcode' },
         false => $row->barcodes->map(fn ($barcode) => $barcode->code)->join(', '),
     };
     echo "{$row->sku}: {$codes}\n";

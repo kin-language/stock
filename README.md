@@ -472,6 +472,7 @@ kin build bin/barcode-sheet.kin
     ./build/catalog "$live" -- name
     ./build/catalog "$live" -- name --backward
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse
+    ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --from 42
 )
 ```
 
@@ -483,7 +484,7 @@ Only the fixture creates products. The scanner and catalog need live-read access
 
 ### Print one line per product
 
-The last command prints a [barcode sheet](bin/barcode-sheet.kin). Its extra read-scope grant lets `Sqlite::readTransaction` read products and their barcodes from the same snapshot. `with(barcodes: ProductRelation::Barcodes, maxRows: 400)` loads all matching codes in one additional query. Products without a match get an empty list.
+The [barcode sheet](bin/barcode-sheet.kin) uses its extra read-scope grant to read products and barcodes from the same snapshot. Inside `Sqlite::readTransaction`, `with()` loads matching codes in one additional query. Without a filter the sheet prints:
 
 ```text
 Cocoa: No barcode
@@ -493,7 +494,9 @@ Mint: 42
 Tea: No barcode
 ```
 
-The sheet accepts up to 100 products and **400 barcodes total**. For example, 201 codes for Coffee and 200 for Mint exceed the limit. Either limit fails the whole command with status 1 before it prints any rows.
+The last command starts at `42`, inclusive. `ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code')` filters and sorts the codes as text, leaving the product list intact. Coffee’s `00042` and `00043` sort before `42`, so Coffee prints `No matching barcode`. Mint still prints `42`. Use `--from 43` to see all five products with no matching codes.
+
+The sheet accepts up to 100 products and **400 matching barcodes total**. For example, 201 matching codes for Coffee and 200 for Mint exceed the limit. Either limit fails the whole command with status 1 before it prints any rows.
 
 ## Import bin assignments
 
