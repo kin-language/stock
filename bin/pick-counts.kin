@@ -1,0 +1,39 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\Database\SqliteLiveFailure;
+use Kin\IO\Stderr;
+
+enum PickRelation {
+    #[HasMany('pick_lists.id', 'pick_lines.list_id')]
+    case Lines;
+}
+
+#[Row] #[Record] final class PickCounts {
+    public Int $id;
+    public String $destination;
+    public Int $total;
+    public Int $large;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$report = Sqlite::liveAll<PickCounts>('picking', Query::table('pick_lists')->orderBy('id')
+    ->withCount(total: PickRelation::Lines, large: PickRelation::Lines->where('units', '>', 10)),
+    maxRows: 100);
+
+($lists, $problem) = match ($report) {
+    Ok($rows) => ($rows, ''),
+    Err(SqliteLiveFailure::Busy) => ([], "Picking database is busy\n"),
+    Err(SqliteLiveFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "Batch exceeds 100 lists\n",
+        false => "Could not count pick lines\n",
+    }),
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+foreach ($lists as $list) {
+    echo "List {$list->id}: {$list->destination} | Lines: {$list->total} | Over 10 units: {$list->large}\n";
+}

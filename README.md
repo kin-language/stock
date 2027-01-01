@@ -506,15 +506,19 @@ The sheet accepts **1,000 products and matching barcodes combined**, with at mos
 
 [pick-lists](bin/pick-lists.kin) reads a batch from a [separate picking database](database/migrations/picking/0001_create_pick_lists.kin). The outer `with()` loads each list’s lines in ID order. The inner `with()` follows `BelongsTo` to the product for each line. Zürich and Basel both need Coffee, so the report reads that product once and prints the right quantity on each list.
 
-For a trip through the shelves, [pick-queue](bin/pick-queue.kin) puts all lines for the same SKU together. It starts at `pick_lines` and chains two `with()` calls. One follows `sku` to the product and the other follows `list_id` to the destination. Bern has no lines, so it appears only in the destination report.
+For a trip through the shelves, [pick-queue](bin/pick-queue.kin) puts all lines for the same SKU together. It starts at `pick_lines` and chains two `with()` calls. One follows `sku` to the product and the other follows `list_id` to the destination. Bern has no lines, so it stays out of the queue.
 
-Run both reports from the project root. This creates a temporary database and leaves the warehouse alone:
+To estimate the work without loading individual lines, [pick-counts](bin/pick-counts.kin) names two counts in one `withCount()` call. `total` counts every line on a list. `large` counts only lines with more than 10 units. Zürich has two lines, but only the 11-unit Coffee line qualifies. Bern stays in the report with two zeroes.
+
+Run all three reports from the project root. This creates a temporary database and leaves the warehouse alone:
 
 ```sh
 kin permissions bin/pick-lists.kin
 kin build bin/pick-lists.kin
 kin permissions bin/pick-queue.kin
 kin build bin/pick-queue.kin
+kin permissions bin/pick-counts.kin
+kin build bin/pick-counts.kin
 python3 - <<'PY'
 import sqlite3, subprocess, tempfile
 from pathlib import Path
@@ -531,29 +535,35 @@ with tempfile.TemporaryDirectory() as directory:
         PRAGMA foreign_keys=ON;
         INSERT INTO products VALUES ('Coffee', 'House blend'), ('Mint', 'Peppermint tea');
         INSERT INTO pick_lists VALUES (1, 'Zürich'), (2, 'Bern'), (3, 'Basel');
-        INSERT INTO pick_lines VALUES (1, 1, 'Coffee', 6), (2, 1, 'Mint', 4), (3, 3, 'Coffee', 2);
+        INSERT INTO pick_lines VALUES (1, 1, 'Coffee', 11), (2, 1, 'Mint', 10), (3, 3, 'Coffee', 2);
     """)
     db.close()
+    live = f'--allow-sqlite-live-read=picking={path}'
     for command in ['pick-lists', 'pick-queue']:
-        subprocess.run([f'./build/{command}', f'--allow-sqlite-live-read=picking={path}',
-                        '--allow-sqlite-read-scope=picking'], check=True)
+        subprocess.run([f'./build/{command}', live, '--allow-sqlite-read-scope=picking'], check=True)
+    subprocess.run(['./build/pick-counts', live], check=True)
 PY
 ```
 
 ```text
 List 1: Zürich
-  6 × Coffee: House blend
-  4 × Mint: Peppermint tea
+  11 × Coffee: House blend
+  10 × Mint: Peppermint tea
 List 2: Bern
   No items
 List 3: Basel
   2 × Coffee: House blend
-6 × Coffee: House blend → List 1: Zürich
+11 × Coffee: House blend → List 1: Zürich
 2 × Coffee: House blend → List 3: Basel
-4 × Mint: Peppermint tea → List 1: Zürich
+10 × Mint: Peppermint tea → List 1: Zürich
+List 1: Zürich | Lines: 2 | Over 10 units: 1
+List 2: Bern | Lines: 0 | Over 10 units: 0
+List 3: Basel | Lines: 1 | Over 10 units: 0
 ```
 
-`kin permissions` shows `lines` and `lines.product` for the nested report, and `product` and `list` for the queue. Each command runs at most three queries in one snapshot and accepts up to 256 lines. The destination report counts all lists toward its 100-list limit. The queue counts only distinct lists referenced by a line. If either limit is exceeded, that command exits with status 1 before printing any rows.
+`kin permissions` shows `lines` and `lines.product` for the nested report, and `product` and `list` for the queue. Both commands run at most three queries in one snapshot and accept up to 256 lines. The destination report counts all lists toward its 100-list limit. The queue counts only distinct lists referenced by a line. If either limit is exceeded, that command exits with status 1 before printing any rows.
+
+`pick-counts` needs only live-read access. `kin permissions` shows both fields under `relationshipCounts`. The 100-list limit still applies, but lists with more than 256 lines can be counted in full.
 
 ## Import bin assignments
 
