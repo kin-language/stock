@@ -613,6 +613,7 @@ with tempfile.TemporaryDirectory() as directory:
                '--allow-sqlite-read-scope=sourcing']
     subprocess.run(command, check=True)
     subprocess.run([*command, '--', '--swiss', '6'], check=True)
+    subprocess.run([*command, '--', '--swiss-coverage', '6'], check=True)
 PY
 ```
 
@@ -633,6 +634,15 @@ Tea: Alpine (CH)
 ```
 
 Pass a positive integer after `--swiss`. At `12`, Alpine also qualifies for Coffee. Matching suppliers appear in order of minimum quantity, then name, then ID. Both modes keep every product and read one snapshot. The limits are 100 products and 400 matching offers. A supplier that qualifies for two SKUs counts twice.
+
+The third command, `--swiss-coverage 6`, lists SKUs without loading supplier details. `whereHas()` and `whereDoesntHave()` split the products in one snapshot. Each test puts both conditions on the same offer. Coffee stays uncovered because Alpine’s country and Riva’s minimum cannot be combined.
+
+```text
+Covered: Tea
+Uncovered: Coffee, Mint
+```
+
+Each group accepts up to 100 SKUs and prints `None` when empty. Multiple qualifying offers still list a SKU only once. An offer pointing to a missing supplier does not count toward coverage. In contrast, loading supplier details fails if a selected offer points to a missing supplier.
 
 ## Import bin assignments
 

@@ -21,19 +21,39 @@ enum ProductRelation {
     public List<Supplier> $suppliers;
 }
 
+#[Row] #[Record] final class ProductSku {
+    public String $sku;
+}
+
+function skuList(List<ProductSku> $products): String {
+    if ($products->isEmpty()) { return 'None'; }
+    return $products->map(fn ($row) => $row->sku)->join(', ');
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
-$swiss = !$args->isEmpty();
+$mode = $args[0] ?? '';
+$coverage = $mode == '--swiss-coverage';
+$swiss = $mode == '--swiss';
 $units = 0;
-if ($swiss) {
+if (!$args->isEmpty()) {
     $raw = $args[1] ?? '';
     $units = match (Json::decode<Int>($raw)) { Ok($value) => $value, Err($error) => 0 };
-    if ($args->count() != 2 || ($args[0] ?? '') != '--swiss' || $units < 1 || $raw != "{$units}") {
-        Stderr::write("Usage: suppliers [-- --swiss UNITS] (positive integer)\n");
+    if ($args->count() != 2 || (!$swiss && !$coverage) || $units < 1 || $raw != "{$units}") {
+        Stderr::write("Usage: suppliers [-- --swiss UNITS | -- --swiss-coverage UNITS] (positive integer)\n");
         return ExitStatus::Usage;
     }
 }
-$report = Sqlite::readTransaction<List<ProductSources>, String>('sourcing', fn ($tx) {
+$report = Sqlite::readTransaction<List<String>, String>('sourcing', fn ($tx) {
+    if ($coverage) {
+        $covered = $tx->all<ProductSku>(Query::table('products')
+            ->whereHas(ProductRelation::Suppliers->where('country', 'CH')->wherePivot('min_units', '<=', $units))
+            ->orderBy('sku'), maxRows: 100)?;
+        $missing = $tx->all<ProductSku>(Query::table('products')
+            ->whereDoesntHave(ProductRelation::Suppliers->where('country', 'CH')->wherePivot('min_units', '<=', $units))
+            ->orderBy('sku'), maxRows: 100)?;
+        return Ok(['Covered: ' . skuList($covered), 'Uncovered: ' . skuList($missing)]);
+    }
     $products = match ($swiss) {
         true => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
             ->with(suppliers: ProductRelation::Suppliers
@@ -42,14 +62,23 @@ $report = Sqlite::readTransaction<List<ProductSources>, String>('sourcing', fn (
         false => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
             ->with(suppliers: ProductRelation::Suppliers, maxRows: 400), maxRows: 100)?,
     };
-    return Ok($products);
+    return Ok($products->map(fn ($product) {
+        $sources = match ($product->suppliers->isEmpty()) {
+            true => match ($swiss) { true => 'No matching supplier', false => 'No supplier' },
+            false => $product->suppliers->map(fn ($supplier) => "{$supplier->name} ({$supplier->country})")->join(', '),
+        };
+        return "{$product->sku}: {$sources}";
+    }));
 });
 
-($products, $problem) = match ($report) {
+($lines, $problem) = match ($report) {
     Ok($rows) => ($rows, ''),
     Err(ReadTransactionFailure::Busy) => ([], "Supplier database is busy\n"),
     Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
-        true => "Catalog exceeds 100 products or 400 offers\n",
+        true => match ($coverage) {
+            true => "More than 100 products in a coverage group\n",
+            false => "Catalog exceeds 100 products or 400 offers\n",
+        },
         false => "Could not read supplier catalog\n",
     }),
     Err($error) => ([], "Could not read supplier catalog\n"),
@@ -58,10 +87,6 @@ if (!$problem->isEmpty()) {
     Stderr::write($problem);
     return ExitStatus::Failure;
 }
-foreach ($products as $product) {
-    $sources = match ($product->suppliers->isEmpty()) {
-        true => match ($swiss) { true => 'No matching supplier', false => 'No supplier' },
-        false => $product->suppliers->map(fn ($supplier) => "{$supplier->name} ({$supplier->country})")->join(', '),
-    };
-    echo "{$product->sku}: {$sources}\n";
+foreach ($lines as $line) {
+    echo "{$line}\n";
 }
