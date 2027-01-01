@@ -472,12 +472,15 @@ PY
 
 [assign-bins](bin/assign-bins.kin) reads a URL-encoded form from stdin for one warehouse. Use consecutive indices starting at zero. `#[Count(min: 1, max: 8)]` allows up to eight pairs of required fields. The form trims ASCII whitespace from each SKU and label, then checks `#[Distinct(by: 'sku')]` without changing case. Blank values fail. Use the JSON importer above for null labels or batches of up to 85 rows.
 
-Inspect the rules without running the command or opening a database. `kin inputs` lists every loaded `#[Input]` record, including `MovePagination`, which this command never uses. Filter by source file to see just the two form records:
+Inspect the rules without running the command or opening a database. `kin inputs` lists every loaded `#[Input]` record. `validationRoot` marks direct targets of checked `Fields->validate<T>()` calls, not whether those calls run. This command has one root, `BinForm`. Follow its row reference to include `BinLine` and skip the unrelated `MovePagination` declaration:
 
 ```sh
 kin inputs --no-dev bin/assign-bins.kin | python3 -c '
 import json, sys
-print(json.dumps([r for r in json.load(sys.stdin) if r["file"] == "bin/assign-bins.kin"], indent=2))'
+records = {r["record"]: r for r in json.load(sys.stdin)}
+form, = (r for r in records.values() if r["validationRoot"])
+rows = [records[f["record"]] for f in form["fields"] if "record" in f]
+print(json.dumps([form, *rows], indent=2))'
 ```
 
 In `BinForm`, `bins[*]` shows the row count and `distinctBy: sku`. Follow its `record` to `BinLine` for `TrimAscii` and the limits of 64 code points per SKU and 128 per label. Replace `*` with a numeric index when submitting a field, for example `bins[0][sku]`.
