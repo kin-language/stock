@@ -6,6 +6,11 @@ use Kin\Database\SqliteLiveFailure;
 use Kin\IO\Stderr;
 use App\Stock\Product;
 
+enum BarcodeRelation {
+    #[BelongsTo('barcodes.sku', 'products.sku')]
+    case Product;
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $code = $args[0] ?? '';
@@ -15,7 +20,7 @@ if ($args->count() != 1 || $code->isEmpty() || $code->byteLength() > 32) {
 }
 
 ($ok, $message) = match (Sqlite::liveOne<Product>('warehouse', Query::table('barcodes')
-    ->join('products', 'barcodes.sku', 'products.sku')
+    ->join(BarcodeRelation::Product)
     ->where('barcodes.code', $code)
     ->select(sku: 'products.sku', name: 'products.name'),
 )) {

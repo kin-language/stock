@@ -7,6 +7,11 @@ use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteLiveFailure;
 use Kin\IO\Stderr;
 
+enum MoveRelation {
+    #[HasOne('bin_moves.id', 'move_reviews.move_id')]
+    case Review;
+}
+
 #[Row]
 #[Record]
 final class MoveSummary
@@ -111,7 +116,7 @@ if ($history) {
 if ($summary) {
     $report = match ($byReviewer) {
         true => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
-            ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+            ->leftJoin(MoveRelation::Review)
             ->onValue('move_reviews.reviewer', $reviewer)
             ->where('bin_moves.warehouse', $warehouse)
             ->groupBy(sku: 'bin_moves.sku')
@@ -119,14 +124,14 @@ if ($summary) {
             ->orderByDesc('moves'), maxRows: 1000),
         false => match ($status == 'repeat-unreviewed') {
             true => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
-                ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+                ->leftJoin(MoveRelation::Review)
                 ->where('bin_moves.warehouse', $warehouse)
                 ->groupBy(sku: 'bin_moves.sku')
                 ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
                 ->having('moves', '>=', 2)->having('reviewed', 0)
                 ->orderByDesc('moves'), maxRows: 1000),
             false => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
-                ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+                ->leftJoin(MoveRelation::Review)
                 ->where('bin_moves.warehouse', $warehouse)
                 ->groupBy(sku: 'bin_moves.sku')
                 ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
@@ -162,7 +167,7 @@ if ($summary) {
 
 if ($status == 'pending-count') {
     ($ok, $message) = match (Sqlite::liveScalar('warehouse', Query::table('bin_moves')
-        ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+        ->leftJoin(MoveRelation::Review)
         ->where('bin_moves.warehouse', $warehouse)->whereNull('move_reviews.move_id')->count(),
     )) {
         Ok($count) => (true, "{$count}\n"),
@@ -179,13 +184,13 @@ if ($status == 'pending-count') {
 
 $result = match ($status == 'pending') {
     true => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
-        ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+        ->leftJoin(MoveRelation::Review)
         ->where('bin_moves.warehouse', $warehouse)->whereNull('move_reviews.move_id')
         ->orderBy('bin_moves.id')
         ->select(moveId: 'bin_moves.id', sku: 'bin_moves.sku', fromLabel: 'bin_moves.old_label', toLabel: 'bin_moves.new_label'),
         maxRows: 1000),
     false => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
-        ->join('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+        ->join(MoveRelation::Review)
         ->where('bin_moves.warehouse', $warehouse)->orderBy('bin_moves.id')
         ->select(moveId: 'bin_moves.id', sku: 'bin_moves.sku', fromLabel: 'bin_moves.old_label', toLabel: 'bin_moves.new_label'),
         maxRows: 1000),

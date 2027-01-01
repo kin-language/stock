@@ -451,7 +451,7 @@ Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither
 
 ### Scan a barcode and page through products
 
-[scan-barcode](bin/scan-barcode.kin) joins `barcodes` to `products` by SKU. The scanner compares the code exactly, including leading zeroes and case. Try these lookups from the project root:
+[scan-barcode](bin/scan-barcode.kin) uses `join(BarcodeRelation::Product)`. The `#[BelongsTo]` relationship follows the string foreign key from `barcodes.sku` to `products.sku`. The scanner compares the code exactly, including leading zeroes and case. Try these lookups from the project root:
 
 ```sh
 kin build bin/scan-barcode.kin
@@ -755,7 +755,9 @@ PY
 ./build/move-reviews "$live" -- Zürich reviewed
 ```
 
-The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. The middle report is empty. [move-reviews](bin/move-reviews.kin) uses `leftJoin` and `whereNull` to find moves without reviews and `join` to find reviewed moves. Each report needs only live-read access and lists up to 1,000 matching moves in ID order. More matches fail the report without printing partial results.
+The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. The middle report is empty. Each report needs only live-read access and lists up to 1,000 matching moves in ID order. More matches fail the report without printing partial results.
+
+[move-reviews](bin/move-reviews.kin) declares `MoveRelation::Review` with `#[HasOne]` because the fifth migration makes `move_reviews.move_id` unique on its own. `leftJoin(MoveRelation::Review)` keeps moves without reviews so `whereNull` can find them. `join(MoveRelation::Review)` returns only reviewed moves. `kin permissions` shows the relationship and the columns Kin joins.
 
 For the full audit history, run `./build/move-reviews "$live" -- Zürich history`. The sample prints `1 Coffee: Zürich / B-12 -> Zürich / C-7 (unspecified)`. This report includes reviewed and pending moves, highest ID first. It reads 100 moves at a time with `Sqlite::livePage`, starting with a null cursor and following `next` until it is null, even on a full final page.
 
