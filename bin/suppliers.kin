@@ -35,12 +35,13 @@ $args = Args::all();
 $mode = $args[0] ?? '';
 $coverage = $mode == '--swiss-coverage';
 $swiss = $mode == '--swiss';
+$matches = $mode == '--swiss-matches';
 $units = 0;
 if (!$args->isEmpty()) {
     $raw = $args[1] ?? '';
     $units = match (Json::decode<Int>($raw)) { Ok($value) => $value, Err($error) => 0 };
-    if ($args->count() != 2 || (!$swiss && !$coverage) || $units < 1 || $raw != "{$units}") {
-        Stderr::write("Usage: suppliers [-- --swiss UNITS | -- --swiss-coverage UNITS] (positive integer)\n");
+    if ($args->count() != 2 || (!$swiss && !$coverage && !$matches) || $units < 1 || $raw != "{$units}") {
+        Stderr::write("Usage: suppliers [-- --swiss UNITS | -- --swiss-coverage UNITS | -- --swiss-matches UNITS] (positive integer)\n");
         return ExitStatus::Usage;
     }
 }
@@ -54,13 +55,19 @@ $report = Sqlite::readTransaction<List<String>, String>('sourcing', fn ($tx) {
             ->orderBy('sku'), maxRows: 100)?;
         return Ok(['Covered: ' . skuList($covered), 'Uncovered: ' . skuList($missing)]);
     }
-    $products = match ($swiss) {
+    $products = match ($matches) {
         true => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
-            ->with(suppliers: ProductRelation::Suppliers
+            ->withWhereHas(suppliers: ProductRelation::Suppliers
                 ->where('country', 'CH')->wherePivot('min_units', '<=', $units)
                 ->orderByPivot('min_units')->orderBy('name'), maxRows: 400), maxRows: 100)?,
-        false => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
-            ->with(suppliers: ProductRelation::Suppliers, maxRows: 400), maxRows: 100)?,
+        false => match ($swiss) {
+            true => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
+                ->with(suppliers: ProductRelation::Suppliers
+                    ->where('country', 'CH')->wherePivot('min_units', '<=', $units)
+                    ->orderByPivot('min_units')->orderBy('name'), maxRows: 400), maxRows: 100)?,
+            false => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
+                ->with(suppliers: ProductRelation::Suppliers, maxRows: 400), maxRows: 100)?,
+        },
     };
     return Ok($products->map(fn ($product) {
         $sources = match ($product->suppliers->isEmpty()) {

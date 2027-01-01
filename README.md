@@ -614,6 +614,7 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(command, check=True)
     subprocess.run([*command, '--', '--swiss', '6'], check=True)
     subprocess.run([*command, '--', '--swiss-coverage', '6'], check=True)
+    subprocess.run([*command, '--', '--swiss-matches', '6'], check=True)
 PY
 ```
 
@@ -643,6 +644,14 @@ Uncovered: Coffee, Mint
 ```
 
 Each group accepts up to 100 SKUs and prints `None` when empty. Multiple qualifying offers still list a SKU only once. An offer pointing to a missing supplier does not count toward coverage. In contrast, loading supplier details fails if a selected offer points to a missing supplier.
+
+The fourth command, `--swiss-matches 6`, uses `withWhereHas()` to select only SKUs with a qualifying offer and load just their qualifying suppliers:
+
+```text
+Tea: Alpine (CH)
+```
+
+The limits apply to 100 matching products and 400 matching offers. If no products qualify, the command prints nothing. A SKU with only missing suppliers drops out. If a SKU qualifies through another offer, a missing supplier on any offer within the quantity limit fails the entire report before it prints any rows.
 
 ## Import bin assignments
 
