@@ -510,6 +510,8 @@ For a trip through the shelves, [pick-queue](bin/pick-queue.kin) puts all lines 
 
 To estimate the work without loading individual lines, [pick-counts](bin/pick-counts.kin) names two counts in one `withCount()` call. `total` counts every line on a list. `large` counts only lines with more than 10 units. Zürich has two lines, but only the 11-unit Coffee line qualifies. Bern stays in the report with two zeroes.
 
+For the quantity to pack, run `pick-counts` with `-- --units`. One `withAggregate()` call returns the line count and the sum of `units`. Zürich’s two lines add up to 21 units. Bern has zero lines, so SQLite returns a null sum and the report prints `No items`.
+
 Run all three reports from the project root. This creates a temporary database and leaves the warehouse alone:
 
 ```sh
@@ -542,6 +544,7 @@ with tempfile.TemporaryDirectory() as directory:
     for command in ['pick-lists', 'pick-queue']:
         subprocess.run([f'./build/{command}', live, '--allow-sqlite-read-scope=picking'], check=True)
     subprocess.run(['./build/pick-counts', live], check=True)
+    subprocess.run(['./build/pick-counts', live, '--', '--units'], check=True)
 PY
 ```
 
@@ -559,11 +562,14 @@ List 3: Basel
 List 1: Zürich | Lines: 2 | Over 10 units: 1
 List 2: Bern | Lines: 0 | Over 10 units: 0
 List 3: Basel | Lines: 1 | Over 10 units: 0
+List 1: Zürich | Lines: 2 | Units: 21
+List 2: Bern | Lines: 0 | Units: No items
+List 3: Basel | Lines: 1 | Units: 2
 ```
 
 `kin permissions` shows `lines` and `lines.product` for the nested report, and `product` and `list` for the queue. Both commands run at most three queries in one snapshot and accept up to 256 lines. The destination report counts all lists toward its 100-list limit. The queue counts only distinct lists referenced by a line. If either limit is exceeded, that command exits with status 1 before printing any rows.
 
-`pick-counts` needs only live-read access. `kin permissions` shows both fields under `relationshipCounts`. The 100-list limit still applies, but lists with more than 256 lines can be counted in full.
+Both `pick-counts` modes need only live-read access. `kin permissions` shows the default counts under `relationshipCounts` and the `--units` count and nullable sum under `relationshipAggregates`. The 100-list limit still applies, but both modes include every line even when a list has more than 256.
 
 ## Import bin assignments
 

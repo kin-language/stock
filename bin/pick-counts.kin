@@ -1,3 +1,4 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
@@ -17,23 +18,53 @@ enum PickRelation {
     public Int $large;
 }
 
-#[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
-$report = Sqlite::liveAll<PickCounts>('picking', Query::table('pick_lists')->orderBy('id')
-    ->withCount(total: PickRelation::Lines, large: PickRelation::Lines->where('units', '>', 10)),
-    maxRows: 100);
+#[Row] #[Record] final class PickTotals {
+    public Int $id;
+    public String $destination;
+    public Int $total;
+    public ?Int $units;
+}
 
-($lists, $problem) = match ($report) {
-    Ok($rows) => ($rows, ''),
-    Err(SqliteLiveFailure::Busy) => ([], "Picking database is busy\n"),
-    Err(SqliteLiveFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
-        true => "Batch exceeds 100 lists\n",
-        false => "Could not count pick lines\n",
-    }),
+function pickFailure(SqliteLiveFailure $error): String {
+    return match ($error) {
+        SqliteLiveFailure::Busy => "Picking database is busy\n",
+        SqliteLiveFailure::Read($reason) => match ($reason == SqliteFailure::TooManyRows) {
+            true => "Batch exceeds 100 lists\n",
+            false => "Could not count pick lines\n",
+        },
+    };
+}
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+if (!$args->isEmpty() && ($args->count() != 1 || ($args[0] ?? '') != '--units')) {
+    Stderr::write("Usage: pick-counts [-- --units]\n");
+    return ExitStatus::Usage;
+}
+($lines, $problem) = match ($args->isEmpty()) {
+    true => match (Sqlite::liveAll<PickCounts>('picking', Query::table('pick_lists')->orderBy('id')
+        ->withCount(total: PickRelation::Lines, large: PickRelation::Lines->where('units', '>', 10)),
+        maxRows: 100)) {
+        Ok($rows) => ($rows->map(fn ($list) => "List {$list->id}: {$list->destination} | Lines: {$list->total} | Over 10 units: {$list->large}"), ''),
+        Err($error) => ([], pickFailure($error)),
+    },
+    false => match (Sqlite::liveAll<PickTotals>('picking', Query::table('pick_lists')->orderBy('id')
+        ->withAggregate(total: PickRelation::Lines->count(), units: PickRelation::Lines->sum('units')),
+        maxRows: 100)) {
+        Ok($rows) => ($rows->map(fn ($list) {
+            $units = match ($list->units) {
+                null => 'No items',
+                Int $value => "{$value}",
+            };
+            return "List {$list->id}: {$list->destination} | Lines: {$list->total} | Units: {$units}";
+        }), ''),
+        Err($error) => ([], pickFailure($error)),
+    },
 };
 if (!$problem->isEmpty()) {
     Stderr::write($problem);
     return ExitStatus::Failure;
 }
-foreach ($lists as $list) {
-    echo "List {$list->id}: {$list->destination} | Lines: {$list->total} | Over 10 units: {$list->large}\n";
+foreach ($lines as $line) {
+    echo "{$line}\n";
 }
