@@ -5,8 +5,11 @@ INSERT INTO bins (warehouse, sku, label) VALUES
     ('Basel', 'Coffee', 'Basel / A-3');
 
 INSERT INTO products (sku, name) VALUES
+    ('Cocoa', 'Cocoa powder'),
     ('Coffee', 'House blend'),
-    ('Mint', 'Peppermint tea');
+    ('Coffee-Decaf', 'House blend'),
+    ('Mint', 'Peppermint tea'),
+    ('Tea', 'Breakfast tea');
 
 INSERT INTO barcodes (code, sku) VALUES
     ('00042', 'Coffee'),

@@ -1,0 +1,59 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\StringIdCursor;
+use Kin\IO\Stderr;
+use App\Stock\Product;
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$order = $args[0] ?? '';
+$backward = $args->count() == 2 && ($args[1] ?? '') == '--backward';
+if (($order != 'sku' && $order != 'name') || ($args->count() != 1 && !$backward)) {
+    Stderr::write("Usage: catalog -- sku|name [--backward]\n");
+    return ExitStatus::Usage;
+}
+
+?String $sku = null;
+?StringIdCursor<String> $position = null;
+while (true) {
+    ?List<Product> $items = null;
+    if ($order == 'sku') {
+        (?List<Product>, ?String) $batch = match ($backward) {
+            true => match (Sqlite::livePage<Product>('warehouse', Query::table('products')->orderBy('sku'),
+                size: 2, before: $sku)) {
+                Ok($page) => ($page->items, $page->previous),
+                Err($error) => (null, null),
+            },
+            false => match (Sqlite::livePage<Product>('warehouse', Query::table('products')->orderBy('sku'),
+                size: 2, after: $sku)) {
+                Ok($page) => ($page->items, $page->next),
+                Err($error) => (null, null),
+            },
+        };
+        ($items, $sku) = $batch;
+    } else {
+        (?List<Product>, ?StringIdCursor<String>) $batch = match ($backward) {
+            true => match (Sqlite::livePage<Product>('warehouse', Query::table('products')->orderBy('name')->orderBy('sku'),
+                size: 2, before: $position)) {
+                Ok($page) => ($page->items, $page->previous),
+                Err($error) => (null, null),
+            },
+            false => match (Sqlite::livePage<Product>('warehouse', Query::table('products')->orderBy('name')->orderBy('sku'),
+                size: 2, after: $position)) {
+                Ok($page) => ($page->items, $page->next),
+                Err($error) => (null, null),
+            },
+        };
+        ($items, $position) = $batch;
+    }
+    if ($items == null) {
+        Stderr::write("Could not read product catalog\n");
+        return ExitStatus::Failure;
+    }
+    foreach ($items as $product) {
+        echo "{$product->sku}: {$product->name}\n";
+    }
+    if ($sku == null && $position == null) { break; }
+}

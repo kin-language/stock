@@ -1,0 +1,9 @@
+namespace App\Stock;
+
+#[Row]
+#[Record]
+final class Product
+{
+    public String $sku;
+    public String $name;
+}

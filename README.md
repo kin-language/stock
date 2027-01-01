@@ -449,12 +449,13 @@ The query binds `Zürich` as the warehouse, so Basel’s Coffee row stays out. A
 
 Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither the snapshot nor its parent directory may be group- or world-writable. Kin rejects invalid grants, symlinks and snapshots with `-wal`, `-shm` or `-journal` siblings with status 2. The HTTPS server still uses the demo ledger and needs no SQLite grant.
 
-### Scan a product barcode
+### Scan a barcode and page through products
 
 [scan-barcode](bin/scan-barcode.kin) joins `barcodes` to `products` by SKU. The scanner compares the code exactly, including leading zeroes and case. Try these lookups from the project root:
 
 ```sh
 kin build bin/scan-barcode.kin
+kin build bin/catalog.kin
 (
     set -e
     dir=$(mktemp -d)
@@ -464,10 +465,18 @@ kin build bin/scan-barcode.kin
     ./build/scan-barcode "$live" -- 00042  # Coffee: House blend
     ./build/scan-barcode "$live" -- 00043  # Coffee: House blend
     ./build/scan-barcode "$live" -- 42     # Mint: Peppermint tea
+    ./build/catalog "$live" -- sku
+    ./build/catalog "$live" -- sku --backward
+    ./build/catalog "$live" -- name
+    ./build/catalog "$live" -- name --backward
 )
 ```
 
-Only the fixture creates products. The scanner needs live-read access alone. An unknown code exits with status 1. An empty code or one longer than 32 bytes exits with status 2. The lookup uses `liveOne`; `livePage` still requires an integer ID as its final sort key, so it cannot page directly by product SKU.
+Only the fixture creates products. Both commands need live-read access alone. An unknown barcode exits with status 1. An empty code or one longer than 32 bytes exits with status 2.
+
+[catalog](bin/catalog.kin) reads two products per page. In `sku` order, `Sqlite::livePage` returns a `StringPage<Product>` for forward reads. Its `next` is the last SKU to pass as `after`, or `null` when finished. In `name` order, a `StringIdCursor<String>` carries both name and SKU so two products called `House blend` can straddle a page boundary without skipping either one.
+
+`--backward` starts with `before: null` and follows `previous`. Each page stays in ascending order. For example, `name --backward` prints `Coffee-Decaf` and `Mint`, then `Cocoa` and `Coffee`, then `Tea`. Each page is a fresh live read, so concurrent edits can change later results.
 
 ## Import bin assignments
 

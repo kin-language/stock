@@ -4,11 +4,7 @@ use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteLiveFailure;
 use Kin\IO\Stderr;
-
-#[Row] #[Record] final class Product {
-    public String $sku;
-    public String $name;
-}
+use App\Stock\Product;
 
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
