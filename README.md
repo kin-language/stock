@@ -419,7 +419,7 @@ The [sixth migration](database/migrations/warehouse/0006_index_move_history.kin)
 
 The [seventh migration](database/migrations/warehouse/0007_create_product_barcodes.kin) adds a shared product catalog. `products.sku` is a `stringId` of 1–64 UTF-8 bytes. `barcodes.sku` inherits that limit through `foreignStringId`. Each barcode has its own `stringId` of 1–32 bytes, so several codes can refer to one product. Existing bins and moves need no catalog entry.
 
-Each SQLite demo uses [warehouse.py](examples/warehouse.py) to create a **new, empty WAL database** in a private temporary directory. It runs `kin migrate apply warehouse --allow-sqlite-migrate=warehouse=PATH` before loading the [sample rows](examples/bins.sql). Only the migration command gets that grant. The helper refuses a nonempty directory, so use a fresh fixture rather than an existing database.
+The warehouse demos use [warehouse.py](examples/warehouse.py) to create a **new, empty WAL database** in a private temporary directory. It runs `kin migrate apply warehouse --allow-sqlite-migrate=warehouse=PATH` before loading the [sample rows](examples/bins.sql). Only the migration command gets that grant. The helper refuses a nonempty directory, so use a fresh fixture rather than an existing database.
 
 The example below checks migration status with a live-read grant, then reads the closed database as a snapshot. It prints the same [report](expected.txt) as the default demo and removes the database on exit:
 
@@ -497,6 +497,51 @@ Tea: No barcode
 The last command starts at `42`, inclusive. `ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code')` filters and sorts the codes as text, leaving the product list intact. Coffee’s `00042` and `00043` sort before `42`, so Coffee prints `No matching barcode`. Mint still prints `42`. Use `--from 43` to see all five products with no matching codes.
 
 The sheet accepts **1,000 products and matching barcodes combined**, with at most **400 matching barcodes** across all pages. For example, 600 products with 400 matching codes fit exactly. The lookahead row that tells Kin another page exists does not count toward the limit. Exceeding either limit exits with status 1 before the command prints any rows.
+
+### Print pick lists by destination
+
+[pick-lists](bin/pick-lists.kin) reads a batch from a [separate picking database](database/migrations/picking/0001_create_pick_lists.kin). The outer `with()` loads each list’s lines in ID order. The inner `with()` follows `BelongsTo` to the product for each line. Zürich and Basel both need Coffee, so the report reads that product once and prints the right quantity on each list.
+
+Run from the project root. This creates a temporary database and leaves the warehouse alone:
+
+```sh
+kin permissions bin/pick-lists.kin
+kin build bin/pick-lists.kin
+python3 - <<'PY'
+import sqlite3, subprocess, tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / 'picks.db'
+    path.touch(mode=0o600)
+    db = sqlite3.connect(path)
+    db.execute('PRAGMA journal_mode=WAL')
+    db.close()
+    subprocess.run(['kin', 'migrate', 'apply', 'picking', f'--allow-sqlite-migrate=picking={path}'], check=True)
+    db = sqlite3.connect(path)
+    db.executescript("""
+        PRAGMA foreign_keys=ON;
+        INSERT INTO products VALUES ('Coffee', 'House blend'), ('Mint', 'Peppermint tea');
+        INSERT INTO pick_lists VALUES (1, 'Zürich'), (2, 'Bern'), (3, 'Basel');
+        INSERT INTO pick_lines VALUES (1, 1, 'Coffee', 6), (2, 3, 'Coffee', 2), (3, 1, 'Mint', 4);
+    """)
+    db.close()
+    subprocess.run(['./build/pick-lists', f'--allow-sqlite-live-read=picking={path}',
+                    '--allow-sqlite-read-scope=picking'], check=True)
+PY
+```
+
+```text
+List 1: Zürich
+  6 × Coffee: House blend
+  4 × Mint: Peppermint tea
+List 2: Bern
+  No items
+List 3: Basel
+  2 × Coffee: House blend
+```
+
+`kin permissions` shows `lines` and `lines.product`. The report uses at most three queries in one snapshot. More than 100 lists or 256 lines across the batch fails with status 1 before any list prints.
 
 ## Import bin assignments
 

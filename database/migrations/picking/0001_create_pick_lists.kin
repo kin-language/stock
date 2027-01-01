@@ -1,0 +1,20 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('products', [
+        Schema::stringId('sku', maxBytes: 64),
+        Schema::text('name'),
+    ]),
+    Schema::create('pick_lists', [
+        Schema::id('id'),
+        Schema::text('destination'),
+    ]),
+    Schema::create('pick_lines', [
+        Schema::id('id'),
+        Schema::foreignId('list_id', 'pick_lists', 'id'),
+        Schema::foreignStringId('sku', 'products', 'sku'),
+        Schema::integer('units', min: 1, max: 9999),
+    ]),
+    Schema::index('pick_lines', 'lines_by_list', ['list_id']),
+    Schema::index('pick_lines', 'lines_by_sku', ['sku']),
+];
