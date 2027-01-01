@@ -30,7 +30,7 @@ enum Action { case Health; case Lookup; case Pair; case Moves; }
 }
 
 #[Json] #[Record] final class MovePage {
-    public List<PublicMove> $items;
+    #[Count(min: 0, max: 10)] public List<PublicMove> $items;
     public Map<String, String> $links;
 }
 

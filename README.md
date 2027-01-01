@@ -23,6 +23,19 @@ Pipe one URL-encoded form of at most 1,024 bytes, without a trailing newline. `$
 
 Only receipts accept an optional `Pack`. Omit both packing fields for loose units. If either field appears, Kin requires both as positive integers. Stock checks that cases × units per case equals the declared units before posting. Two cases of six add 12 units, not 12 plus the packing total.
 
+## Check a supplier receipt offline
+
+[receipt-snapshot](bin/receipt-snapshot.kin) totals the units in a delivery without posting it to the ledger. It keeps repeated SKU lines in order. The supplier owns the packing details, so Stock carries that object or array through as a `JsonSubtree` without interpreting its fields.
+
+```sh
+kin build bin/receipt-snapshot.kin
+printf '%s' '{"lines":[{"sku":"Coffee","units":12},{"sku":"Coffee","units":3}],"supplier":{ "weight":1.20e+03, "lot":"\u0041" }}' | ./build/receipt-snapshot --allow-stdin
+```
+
+The output wraps the receipt with `totalUnits: 15`. Only the `supplier` value is verbatim, including spaces, key order, number spelling and escapes. Duplicate JSON keys fail even inside that value.
+
+`#[Count]` accepts 1–85 lines. Each needs a nonblank SKU of at most 64 Unicode code points and an integer `units` from 1 to 9,999. `#[MaxBytes(1048576)]` allows 1 MiB for `supplier`, including its delimiters. The entire input has a separate limit of 1 MiB plus 128 KiB. A failed check writes no snapshot. For example, zero units on the first line fails at `/lines/0/units`.
+
 ## Print the shift handover
 
 The [shift report](bin/shift.kin) lists empty shelves first, then products with a positive balance at or below reserve. Each SKU appears at most once.
@@ -43,7 +56,7 @@ Running low: Coffee, Mint
 
 ## Serve the reorder list locally (optional)
 
-[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. Before building the HTTPS examples, run these commands from the **Kin compiler checkout** to cache the pinned crypto packages, native archive and listener dependencies for Blood 0.0.29:
+[stock-server](bin/stock-server.kin) serves synthetic data on loopback only. The default demo never opens a socket. Before building the HTTPS examples, run these commands from the **Kin compiler checkout** to cache the pinned crypto packages, native archive and listener dependencies for Blood 0.0.30:
 
 ```sh
 blood pkg fetch
@@ -53,7 +66,7 @@ blood pkg add tls.awslc --dry-run
 
 Both dry runs report `authority approval required` (exit 3) after caching the sources. This is expected. Leave the compiler manifest unchanged. Kin supplies the grants for the frozen build. Return to the **Stock project root** before continuing.
 
-**Development only.** `Server::serveHttps` uses Blood’s `tls.awslc` provider for TLS 1.3. Blood 0.0.29’s AWS-LC TLS integration remains unaudited. Use OpenSSL to create a disposable one-day identity outside the repository. The server needs a certificate for IP `127.0.0.1` and a matching, owner-only PKCS#8 key. Use absolute paths without symlinks. Invalid identities exit with status 2 before binding.
+**Development only.** `Server::serveHttps` uses Blood’s `tls.awslc` provider for TLS 1.3. Blood 0.0.30’s AWS-LC TLS integration remains unaudited. Use OpenSSL to create a disposable one-day identity outside the repository. The server needs a certificate for IP `127.0.0.1` and a matching, owner-only PKCS#8 key. Use absolute paths without symlinks. Invalid identities exit with status 2 before binding.
 
 ```sh
 kin permissions bin/stock-server.kin
@@ -265,7 +278,7 @@ On a fresh server, `X-Stock-Cache` reads `miss`, `hit`, then `miss`. Reads do no
 
 [stock-summary-valkey](bin/stock-summary-valkey.kin) serves the same public JSON on port 8087. Use the local command above unless you need multiple listeners to share entries. Only this variant needs Valkey, a password and outbound TLS.
 
-For an offline build, first cache `http` and `tls.awslc` as above and run `blood pkg add redis --dry-run` in the Kin compiler checkout. Blood 0.0.29 caches the package before reporting `authority approval required` (exit 3). Return to Stock to inspect and build without contacting a store:
+For an offline build, first cache `http` and `tls.awslc` as above and run `blood pkg add redis --dry-run` in the Kin compiler checkout. Blood 0.0.30 caches the package before reporting `authority approval required` (exit 3). Return to Stock to inspect and build without contacting a store:
 
 ```sh
 kin permissions bin/stock-summary-valkey.kin

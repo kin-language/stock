@@ -1,0 +1,57 @@
+use Kin\Cli\ExitStatus;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+
+#[Json] #[Record] final class ReceiptLine {
+    #[MaxCodePoints(64)] public String $sku;
+    #[Range(min: 1, max: 9999)] public Int $units;
+}
+
+#[Json] #[Record] final class Receipt {
+    #[Count(min: 1, max: 85)] public List<ReceiptLine> $lines;
+    #[MaxBytes(1048576)] public JsonSubtree $supplier;
+}
+
+#[Json] #[Record] final class ReceiptSnapshot {
+    public Int $totalUnits;
+    public Receipt $receipt;
+}
+
+// Allow 128 KiB for the lines, including escaped Unicode surrogate pairs.
+#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+?String $input = match (Stdin::readText(maxBytes: 1179648)) {
+    Ok($text) => $text,
+    Err($error) => null,
+};
+if ($input == null) {
+    Stderr::write("Expected UTF-8 input of at most 1179648 bytes\n");
+    return ExitStatus::Failure;
+}
+(?Receipt, String) $checked = match (Json::decode<Receipt>($input)) {
+    Ok($value) => ($value, ''),
+    Err(JsonFailure::Validation($path, $reason)) => (null, "{$path}: {$reason}"),
+    Err(JsonFailure::DuplicateKey($path)) => (null, "Duplicate key at {$path}"),
+    Err($error) => (null, 'Invalid receipt JSON'),
+};
+($receipt, $problem) = $checked;
+if ($receipt == null) {
+    Stderr::write("{$problem}\n");
+    return ExitStatus::Failure;
+}
+$total = 0;
+foreach ($receipt->lines as $line) {
+    if ($line->sku->trimAscii()->isEmpty()) {
+        Stderr::write("Expected a nonblank SKU\n");
+        return ExitStatus::Failure;
+    }
+    $total = $total + $line->units;
+}
+?String $snapshot = match (Json::encode(new ReceiptSnapshot($total, $receipt))) {
+    Ok($json) => $json,
+    Err($error) => null,
+};
+if ($snapshot == null) {
+    Stderr::write("Could not encode receipt snapshot\n");
+    return ExitStatus::Failure;
+}
+echo "{$snapshot}\n";

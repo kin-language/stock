@@ -24,7 +24,7 @@ use App\Stock\MovePagination;
 }
 
 #[Json] #[Record] final class MoveFeed {
-    public List<Move> $items;
+    #[Count(min: 0, max: 10)] public List<Move> $items;
     public Map<String, String> $links;
 }
 
