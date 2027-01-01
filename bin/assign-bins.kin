@@ -1,0 +1,76 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\Http\Fields;
+use Kin\Http\FormFeedback;
+use Kin\Http\Query as HttpQuery;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+
+#[Input(strict: true)] #[Record] final class BinLine {
+    #[TrimAscii] #[MaxCodePoints(64)] public String $sku;
+    #[TrimAscii] #[MaxCodePoints(128)] public String $label;
+}
+
+#[Input(strict: true)] #[Record] final class BinForm {
+    #[Count(min: 1, max: 8)] #[Distinct(by: 'sku')] public List<BinLine> $bins;
+}
+
+#[Row] #[Record] final class Assignment {
+    public String $warehouse;
+    public String $sku;
+    public String $label;
+}
+
+#[Effects(Effect::Args, Effect::Stdin, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$warehouse = ($args[0] ?? '')->trimAscii();
+if ($args->count() != 1 || $warehouse->isEmpty()) {
+    Stderr::write("Usage: assign-bins -- WAREHOUSE < assignments.form\n");
+    return ExitStatus::Usage;
+}
+?Fields $fields = match (Stdin::readText(maxBytes: 65536)) {
+    Ok($body) => match (HttpQuery::parseForm($body)) {
+        Ok($query) => new Fields($query),
+        Err($error) => null,
+    },
+    Err($error) => null,
+};
+if ($fields == null) {
+    Stderr::write("Expected a URL-encoded form of at most 65536 bytes\n");
+    return ExitStatus::Failure;
+}
+(?BinForm, ?FormFeedback) $checked = match ($fields->validate<BinForm>()) {
+    Ok($valid) => ($valid, null),
+    Err($errors) => match (FormFeedback::fromFields('stock.bins', $fields, $errors)) {
+        Ok($details) => (null, $details),
+        Err($error) => (null, null),
+    },
+};
+($form, $feedback) = $checked;
+if ($form == null) {
+    if ($feedback == null) {
+        Stderr::write("Invalid bin form\n");
+    } else {
+        foreach ($feedback->errors as $path => $code) {
+            Stderr::write("{$path}: {$code->value}\n");
+        }
+    }
+    return ExitStatus::Failure;
+}
+$rows = $form->bins->map(fn ($line) => new Assignment($warehouse, $line->sku, $line->label));
+$result = Sqlite::execute('warehouse', Query::table('bins')->upsert(
+    $rows, uniqueBy: ['sku', 'warehouse'], update: ['label'],
+), maxChanges: 8);
+($ok, $message) = match ($result) {
+    Ok($count) => (true, "Assigned bins: {$count}\n"),
+    Err(SqliteWriteFailure::CommitUnknown) => (false, "Import outcome unknown: check the database before retrying\n"),
+    Err($error) => (false, "Could not assign bins\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;

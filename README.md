@@ -468,6 +468,39 @@ with tempfile.TemporaryDirectory() as directory:
 PY
 ```
 
+### Correct a small bin form
+
+[assign-bins](bin/assign-bins.kin) reads a URL-encoded form from stdin for one warehouse. Use consecutive indices starting at zero. `#[Count(min: 1, max: 8)]` allows up to eight pairs of required fields. The form trims ASCII whitespace from each SKU and label, then checks `#[Distinct(by: 'sku')]` without changing case. Blank values fail. Use the JSON importer above for null labels or batches of up to 85 rows.
+
+This example submits `Coffee` twice with different labels. Both SKU fields get `not_distinct` and nothing changes. Correcting the second SKU to `coffee` updates one row and inserts another in a single upsert.
+
+```sh
+kin permissions bin/assign-bins.kin
+kin build bin/assign-bins.kin
+python3 - <<'PY'
+import sqlite3, subprocess, tempfile
+from urllib.parse import urlencode
+
+with tempfile.TemporaryDirectory() as directory:
+    path = directory + '/bins.db'
+    subprocess.run(['python3', 'examples/warehouse.py', path], check=True)
+    cmd = ['./build/assign-bins', '--allow-stdin', f'--allow-sqlite-write=warehouse={path}', '--', 'Zürich']
+    fields = {'bins[0][sku]': ' Coffee ', 'bins[0][label]': ' A-1 ',
+              'bins[1][sku]': 'Coffee', 'bins[1][label]': 'B-2'}
+    db = sqlite3.connect(path)
+    before = db.execute('SELECT * FROM bins ORDER BY warehouse, sku').fetchall()
+    bad = subprocess.run(cmd, input=urlencode(fields), text=True, capture_output=True)
+    assert bad.returncode == 1
+    assert bad.stderr.splitlines() == ['bins[0][sku]: not_distinct', 'bins[1][sku]: not_distinct']
+    assert db.execute('SELECT * FROM bins ORDER BY warehouse, sku').fetchall() == before
+    fields['bins[1][sku]'] = 'coffee'
+    subprocess.run(cmd, input=urlencode(fields), text=True, check=True)
+    assert db.execute("SELECT warehouse, sku, label FROM bins WHERE sku IN ('Coffee','coffee') ORDER BY warehouse, sku").fetchall() == [
+        ('Basel', 'Coffee', 'Basel / A-3'), ('Zürich', 'Coffee', 'A-1'), ('Zürich', 'coffee', 'B-2')]
+    db.close()
+PY
+```
+
 ## Look up, move or swap live bin assignments
 
 [live-bin](bin/live-bin.kin) looks up one warehouse and SKU with `Sqlite::liveOne<BinLabel>`. Each call sees the latest committed label, even while another connection has a pending move. SQL `NULL` prints `Unassigned` and the text `0` prints `0`. Missing or duplicate assignments exit with status 1.
