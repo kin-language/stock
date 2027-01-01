@@ -16,10 +16,10 @@ enum MoveRelation {
 #[Record]
 final class MoveSummary
 {
-    public Int $moveId;
+    public Int $id;
     public String $sku;
-    public String $fromLabel;
-    public String $toLabel;
+    public String $old_label;
+    public String $new_label;
 }
 
 #[Row]
@@ -167,8 +167,7 @@ if ($summary) {
 
 if ($status == 'pending-count') {
     ($ok, $message) = match (Sqlite::liveScalar('warehouse', Query::table('bin_moves')
-        ->leftJoin(MoveRelation::Review)
-        ->where('bin_moves.warehouse', $warehouse)->whereNull('move_reviews.move_id')->count(),
+        ->where('warehouse', $warehouse)->whereDoesntHave(MoveRelation::Review)->count(),
     )) {
         Ok($count) => (true, "{$count}\n"),
         Err(SqliteLiveFailure::Busy) => (false, "Bin database is busy\n"),
@@ -184,15 +183,10 @@ if ($status == 'pending-count') {
 
 $result = match ($status == 'pending') {
     true => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
-        ->leftJoin(MoveRelation::Review)
-        ->where('bin_moves.warehouse', $warehouse)->whereNull('move_reviews.move_id')
-        ->orderBy('bin_moves.id')
-        ->select(moveId: 'bin_moves.id', sku: 'bin_moves.sku', fromLabel: 'bin_moves.old_label', toLabel: 'bin_moves.new_label'),
+        ->where('warehouse', $warehouse)->whereDoesntHave(MoveRelation::Review)->orderBy('id'),
         maxRows: 1000),
     false => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
-        ->join(MoveRelation::Review)
-        ->where('bin_moves.warehouse', $warehouse)->orderBy('bin_moves.id')
-        ->select(moveId: 'bin_moves.id', sku: 'bin_moves.sku', fromLabel: 'bin_moves.old_label', toLabel: 'bin_moves.new_label'),
+        ->where('warehouse', $warehouse)->whereHas(MoveRelation::Review)->orderBy('id'),
         maxRows: 1000),
 };
 ($rows, $problem) = match ($result) {
@@ -212,5 +206,5 @@ if (!$problem->isEmpty()) {
     return ExitStatus::Failure;
 }
 foreach ($rows as $row) {
-    echo "{$row->moveId} {$row->sku}: {$row->fromLabel} -> {$row->toLabel}\n";
+    echo "{$row->id} {$row->sku}: {$row->old_label} -> {$row->new_label}\n";
 }

@@ -832,7 +832,7 @@ PY
 
 The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. The middle report is empty. Each report needs only live-read access and lists up to 1,000 matching moves in ID order. More matches fail the report without printing partial results.
 
-[move-reviews](bin/move-reviews.kin) declares `MoveRelation::Review` with `#[HasOne]` because the fifth migration makes `move_reviews.move_id` unique on its own. `leftJoin(MoveRelation::Review)` keeps moves without reviews so `whereNull` can find them. `join(MoveRelation::Review)` returns only reviewed moves. `kin permissions` shows the relationship and the columns Kin joins.
+[move-reviews](bin/move-reviews.kin) declares `MoveRelation::Review` with `#[HasOne]` because the fifth migration makes `move_reviews.move_id` unique. `pending` and `pending-count` use `whereDoesntHave(MoveRelation::Review)`. `reviewed` uses `whereHas(MoveRelation::Review)`. SQLite checks for a matching review in the same statement without loading the reviewer. `kin permissions` lists these checks under `relationshipFilters`.
 
 For the full audit history, run `./build/move-reviews "$live" -- Zürich history`. The sample prints `1 Coffee: Zürich / B-12 -> Zürich / C-7 (unspecified)`. This report includes reviewed and pending moves, highest ID first. It reads 100 moves at a time with `Sqlite::livePage`, starting with a null cursor and following `next` until it is null, even on a full final page.
 
