@@ -5,9 +5,11 @@ use Kin\IO\Stdin;
 #[Json] #[Record] final class ReceiptLine {
     #[MaxCodePoints(64)] public String $sku;
     #[Range(min: 1, max: 9999)] public Int $units;
+    #[MaxCodePoints(32)] public Option<?String> $bin;
 }
 
 #[Json] #[Record] final class Receipt {
+    #[MaxCodePoints(64)] public Option<String> $reference;
     #[Count(min: 1, max: 85)] public List<ReceiptLine> $lines;
     #[MaxBytes(1048576)] public JsonSubtree $supplier;
 }
@@ -31,6 +33,7 @@ if ($input == null) {
     Ok($value) => ($value, ''),
     Err(JsonFailure::Validation($path, $reason)) => (null, "{$path}: {$reason}"),
     Err(JsonFailure::DuplicateKey($path)) => (null, "Duplicate key at {$path}"),
+    Err(JsonFailure::WrongType($path)) => (null, "Invalid receipt JSON: wrong type at {$path}"),
     Err($error) => (null, 'Invalid receipt JSON'),
 };
 ($receipt, $problem) = $checked;

@@ -34,6 +34,12 @@ printf '%s' '{"lines":[{"sku":"Coffee","units":12},{"sku":"Coffee","units":3}],"
 
 The output wraps the receipt with `totalUnits: 15`. Only the `supplier` value is verbatim, including spaces, key order, number spelling and escapes. Duplicate JSON keys fail even inside that value.
 
+An optional `reference` (`Option<String>`) can contain up to 64 Unicode code points. Omit it if unknown. Explicit `null` fails. Each line’s `bin` (`Option<?String>`) distinguishes an unreported bin (omitted), an explicitly unassigned bin (`null`) and a label of up to 32 code points. The snapshot preserves those distinctions:
+
+```sh
+printf '%s' '{"reference":"PO-17","lines":[{"sku":"Coffee","units":2},{"sku":"Mint","units":3,"bin":null},{"sku":"Tea","units":1,"bin":"B-4"}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
+```
+
 `#[Count]` accepts 1–85 lines. Each needs a nonblank SKU of at most 64 Unicode code points and an integer `units` from 1 to 9,999. `#[MaxBytes(1048576)]` allows 1 MiB for `supplier`, including its delimiters. The entire input has a separate limit of 1 MiB plus 128 KiB. A failed check writes no snapshot. For example, zero units on the first line fails at `/lines/0/units`.
 
 ## Print the shift handover
@@ -825,7 +831,7 @@ print(json.dumps([form, *rows], indent=2))'
 
 In `BinForm`, `bins[*]` shows the row count and `distinctBy: sku`. Follow its `record` to `BinLine` for `TrimAscii` and the limits of 64 code points per SKU and 128 per label. Replace `*` with a numeric index when submitting a field, for example `bins[0][sku]`.
 
-This example submits `Coffee` twice with different labels. Both SKU fields get `not_distinct` and nothing changes. Correcting the second SKU to `coffee` updates one row and inserts another in a single upsert.
+This example submits `Coffee` twice with different labels. `FormFeedback::errorsOnly()` lets the command print both field paths and their `not_distinct` codes without echoing submitted values. Nothing changes until the second SKU is corrected to `coffee`. The command then updates one row and inserts another in a single upsert.
 
 ```sh
 kin permissions bin/assign-bins.kin
