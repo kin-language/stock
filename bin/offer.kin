@@ -14,23 +14,32 @@ $id = $args[2] ?? '';
 $raw = $args[3] ?? '';
 $supplier = match (Json::decode<Int>($id)) { Ok($value) => $value, Err($error) => 0 };
 $minimum = match (Json::decode<Int>($raw)) { Ok($value) => $value, Err($error) => 0 };
-$attach = $action == 'attach' && $args->count() == 4 && $minimum >= 1 && $minimum <= 9999 && $raw == "{$minimum}";
+$update = $action == 'update';
+$withMinimum = ($action == 'attach' || $update) && $args->count() == 4 && $minimum >= 1 && $minimum <= 9999 && $raw == "{$minimum}";
 $detach = $action == 'detach' && $args->count() == 3;
-if ((!$attach && !$detach) || $sku->isEmpty() || $sku->byteLength() > 64 || $id != "{$supplier}") {
-    Stderr::write("Usage: offer -- attach SKU SUPPLIER_ID MIN_UNITS (1-9999) | detach SKU SUPPLIER_ID\n");
+if ((!$withMinimum && !$detach) || $sku->isEmpty() || $sku->byteLength() > 64 || $id != "{$supplier}") {
+    Stderr::write("Usage: offer -- (attach|update) SKU SUPPLIER_ID MIN_UNITS (1-9999) | detach SKU SUPPLIER_ID\n");
     return ExitStatus::Usage;
 }
 
-$result = match ($attach) {
-    true => Sqlite::execute('sourcing', ProductRelation::Suppliers->attach(
-        parent: $sku, target: $supplier, pivot: new Offer($minimum)
-    ), maxChanges: 1),
-    false => Sqlite::execute('sourcing', ProductRelation::Suppliers->detach(
+$result = match ($detach) {
+    true => Sqlite::execute('sourcing', ProductRelation::Suppliers->detach(
         parent: $sku, target: $supplier
     ), maxChanges: 1),
+    false => match ($update) {
+        true => Sqlite::execute('sourcing', ProductRelation::Suppliers->updateExistingPivot(
+            parent: $sku, target: $supplier, pivot: new Offer($minimum)
+        ), maxChanges: 1),
+        false => Sqlite::execute('sourcing', ProductRelation::Suppliers->attach(
+            parent: $sku, target: $supplier, pivot: new Offer($minimum)
+        ), maxChanges: 1),
+    },
 };
 ($ok, $message) = match ($result) {
-    Ok($count) => (true, "Offers changed: {$count}\n"),
+    Ok($count) => (true, match ($update) {
+        true => "Offers matched: {$count}\n",
+        false => "Offers changed: {$count}\n",
+    }),
     Err(SqliteWriteFailure::Constraint) => (false, "Check that the product and supplier exist and the offer is unique\n"),
     Err(SqliteWriteFailure::Busy) => (false, "Supplier database is busy\n"),
     Err(SqliteWriteFailure::CommitUnknown) => (false, "Offer outcome unknown: check the database before retrying\n"),

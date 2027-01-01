@@ -623,9 +623,12 @@ with tempfile.TemporaryDirectory() as directory:
 
     offer = ['./build/offer', f'--allow-sqlite-write=sourcing={path}', '--']
     subprocess.run([*offer, 'attach', 'Mint', '20', '5'], check=True)
+    subprocess.run([*offer, 'update', 'Mint', '20', '6'], check=True)
+    subprocess.run([*offer, 'update', 'Mint', '20', '6'], check=True)
     subprocess.run([*command, '--', '--swiss-matches', '6'], check=True)
     subprocess.run([*offer, 'detach', 'Mint', '20'], check=True)
     subprocess.run([*offer, 'detach', 'Mint', '20'], check=True)
+    subprocess.run([*offer, 'update', 'Mint', '20', '7'], check=True)
 
     shortlist = ['./build/sync-shortlist', f'--allow-sqlite-write=sourcing={path}',
                  '--allow-sqlite-transaction-read=sourcing', '--', 'Coffee']
@@ -681,17 +684,22 @@ Tea: Eligible: 1 | Minimum: 4
 
 `withAggregate()` counts Swiss suppliers that accept six units and uses `minPivot('min_units')` across **all** Swiss offers for each SKU. Coffee needs 12 units even though Riva accepts six in Italy. Mint has no Swiss offer at any quantity. Both metrics ignore offers with missing suppliers. The summary accepts up to 100 products without loading supplier lists or applying the 400-offer limit.
 
-### Add or remove one offer
+### Add, update or remove one offer
 
-The example uses [offer](bin/offer.kin) to add Alpine to Mint, checks the result with the read-only report, then removes that pair twice:
+The example uses [offer](bin/offer.kin) to add Alpine to Mint, raise the minimum from five to six units and repeat the update. After removing the offer, it tries to update the missing pair:
 
 ```text
 Offers changed: 1
-Mint: Alpine (CH, min 5)
+Offers matched: 1
+Offers matched: 1
+Mint: Alpine (CH, min 6)
 Tea: Alpine (CH, min 4)
 Offers changed: 1
 Offers changed: 0
+Offers matched: 0
 ```
+
+`update SKU SUPPLIER_ID MIN_UNITS` uses `updateExistingPivot()` to set a minimum of 1 to 9999 units. It reports **one match even when the minimum is unchanged**. A missing pair returns zero and stays absent.
 
 `attach SKU SUPPLIER_ID MIN_UNITS` requires an existing product and supplier and a minimum of 1 to 9999 units. A duplicate pair fails without replacing the original minimum. `detach SKU SUPPLIER_ID` succeeds with zero changes if the pair is absent. Each call uses the `sourcing` write grant, allows at most one change and leaves the supplier’s other offers intact.
 
