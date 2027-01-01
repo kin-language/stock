@@ -514,6 +514,8 @@ For the quantity to pack, run `pick-counts` with `-- --units`. One `withAggregat
 
 For a quick check, `-- --flags` uses `withExists()` to ask whether a list has any lines and whether any one line exceeds 10 units. Empty lists show `No items`. Two lines of 6 units each still give `Standard pick`; a single line of 11 gives `Large pick`.
 
+To decide what to pick first, use `-- --priority`. `withAggregate()` computes the large-pick flag and total units. `havingNotNull('units')` drops empty lists. Large picks come first, then standard picks. Within each group, higher totals come first and the lower list ID breaks ties. For example, one line of 11 units takes priority over two lines of 10.
+
 Run all three reports from the project root. This creates a temporary database and leaves the warehouse alone:
 
 ```sh
@@ -548,6 +550,7 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(['./build/pick-counts', live], check=True)
     subprocess.run(['./build/pick-counts', live, '--', '--units'], check=True)
     subprocess.run(['./build/pick-counts', live, '--', '--flags'], check=True)
+    subprocess.run(['./build/pick-counts', live, '--', '--priority'], check=True)
 PY
 ```
 
@@ -571,11 +574,13 @@ List 3: Basel | Lines: 1 | Units: 2
 List 1: Zürich | Large pick
 List 2: Bern | No items
 List 3: Basel | Standard pick
+List 1: Zürich | Large pick | Units: 21
+List 3: Basel | Standard pick | Units: 2
 ```
 
 `kin permissions` shows `lines` and `lines.product` for the nested report, and `product` and `list` for the queue. Both commands run at most three queries in one snapshot and accept up to 256 lines. The destination report counts all lists toward its 100-list limit. The queue counts only distinct lists referenced by a line. If either limit is exceeded, that command exits with status 1 before printing any rows.
 
-All `pick-counts` modes need only live-read access. `kin permissions` shows the default counts under `relationshipCounts`. It lists the `--units` count and nullable sum and the `--flags` booleans under `relationshipAggregates`. The 100-list limit still applies, but the 256-line limit does not.
+All `pick-counts` modes need only live-read access. `kin permissions` shows the default counts under `relationshipCounts` and the other modes under `relationshipAggregates`. For `--priority`, it also shows `having` and `orderBy`. Each mode accepts up to 100 matching lists with no 256-line limit. A 101st nonempty list fails the priority report before it prints anything.
 
 ## Import bin assignments
 

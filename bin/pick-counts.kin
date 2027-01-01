@@ -11,7 +11,14 @@ enum PickRelation {
     case Lines;
 }
 
-enum PickReport { case Counts; case Units; case Flags; }
+enum PickReport { case Counts; case Units; case Flags; case Priority; }
+
+#[Row] #[Record] final class PickPriority {
+    public Int $id;
+    public String $destination;
+    public Bool $hasLarge;
+    public ?Int $units;
+}
 
 #[Row] #[Record] final class PickFlags {
     public Int $id;
@@ -51,11 +58,25 @@ if ($args->count() == 1 && ($args[0] ?? '') == '--units') {
     $report = PickReport::Units;
 } else if ($args->count() == 1 && ($args[0] ?? '') == '--flags') {
     $report = PickReport::Flags;
+} else if ($args->count() == 1 && ($args[0] ?? '') == '--priority') {
+    $report = PickReport::Priority;
 } else if (!$args->isEmpty()) {
-    Stderr::write("Usage: pick-counts [-- --units | -- --flags]\n");
+    Stderr::write("Usage: pick-counts [-- --units | -- --flags | -- --priority]\n");
     return ExitStatus::Usage;
 }
 ($lines, $problem) = match ($report) {
+    PickReport::Priority => match (Sqlite::liveAll<PickPriority>('picking', Query::table('pick_lists')
+        ->withAggregate(hasLarge: PickRelation::Lines->where('units', '>', 10)->exists(),
+            units: PickRelation::Lines->sum('units'))
+        ->havingNotNull('units')
+        ->orderByDesc('hasLarge')->orderByDesc('units')->orderBy('id'), maxRows: 100)) {
+        Ok($rows) => ($rows->map(fn ($list) {
+            $status = match ($list->hasLarge) { true => 'Large pick', false => 'Standard pick' };
+            $units = $list->units ?? 0;
+            return "List {$list->id}: {$list->destination} | {$status} | Units: {$units}";
+        }), ''),
+        Err($error) => ([], pickFailure($error)),
+    },
     PickReport::Flags => match (Sqlite::liveAll<PickFlags>('picking', Query::table('pick_lists')->orderBy('id')
         ->withExists(hasLines: PickRelation::Lines, hasLarge: PickRelation::Lines->where('units', '>', 10)),
         maxRows: 100)) {
