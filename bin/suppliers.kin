@@ -81,38 +81,51 @@ $report = Sqlite::readTransaction<List<String>, String>('sourcing', fn ($tx) {
             ->orderBy('sku'), maxRows: 100)?;
         return Ok(['Covered: ' . skuList($covered), 'Uncovered: ' . skuList($missing)]);
     }
-    $products = match ($matches) {
-        true => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
-            ->withWhereHas(suppliers: ProductRelation::Suppliers
-                ->where('country', 'CH')->wherePivot('min_units', '<=', $units)
-                ->orderByPivot('min_units')->orderBy('name'), maxRows: 400), maxRows: 100)?,
-        false => match ($swiss) {
-            true => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
-                ->with(suppliers: ProductRelation::Suppliers
+    MutableList<String> $lines = [];
+    ?String $cursor = null;
+    $offers = 0;
+    while (true) {
+        $page = match ($matches) {
+            true => $tx->page<ProductSources>(Query::table('products')->orderBy('sku')
+                ->withWhereHas(suppliers: ProductRelation::Suppliers
                     ->where('country', 'CH')->wherePivot('min_units', '<=', $units)
-                    ->orderByPivot('min_units')->orderBy('name'), maxRows: 400), maxRows: 100)?,
-            false => $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
-                ->with(suppliers: ProductRelation::Suppliers, maxRows: 400), maxRows: 100)?,
-        },
-    };
-    return Ok($products->map(fn ($product) {
-        $sources = match ($product->suppliers->isEmpty()) {
-            true => match ($swiss) { true => 'No matching supplier', false => 'No supplier' },
-            false => $product->suppliers->map(fn ($supplier) => "{$supplier->name} ({$supplier->country}, min {$supplier->offer->min_units})")->join(', '),
+                    ->orderByPivot('min_units')->orderBy('name'), maxRows: 400), size: 100, after: $cursor)?,
+            false => match ($swiss) {
+                true => $tx->page<ProductSources>(Query::table('products')->orderBy('sku')
+                    ->with(suppliers: ProductRelation::Suppliers
+                        ->where('country', 'CH')->wherePivot('min_units', '<=', $units)
+                        ->orderByPivot('min_units')->orderBy('name'), maxRows: 400), size: 100, after: $cursor)?,
+                false => $tx->page<ProductSources>(Query::table('products')->orderBy('sku')
+                    ->with(suppliers: ProductRelation::Suppliers, maxRows: 400), size: 100, after: $cursor)?,
+            },
         };
-        return "{$product->sku}: {$sources}";
-    }));
+        foreach ($page->items as $product) {
+            $offers = $offers + $product->suppliers->count();
+            if ($offers > 400) {
+                return Err(ReadTransactionFailure::Aborted("Catalog exceeds 400 matching offers\n"));
+            }
+            $sources = match ($product->suppliers->isEmpty()) {
+                true => match ($swiss) { true => 'No matching supplier', false => 'No supplier' },
+                false => $product->suppliers->map(fn ($supplier) => "{$supplier->name} ({$supplier->country}, min {$supplier->offer->min_units})")->join(', '),
+            };
+            $lines[] = "{$product->sku}: {$sources}";
+        }
+        $cursor = $page->next;
+        if ($cursor == null) { break; }
+    }
+    return Ok($lines->freeze());
 });
 
 ($lines, $problem) = match ($report) {
     Ok($rows) => ($rows, ''),
     Err(ReadTransactionFailure::Busy) => ([], "Supplier database is busy\n"),
+    Err(ReadTransactionFailure::Aborted($reason)) => ([], $reason),
     Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
         true => match ($coverage) {
             true => "More than 100 products in a coverage group\n",
             false => match ($summary) {
                 true => "Catalog exceeds 100 products\n",
-                false => "Catalog exceeds 100 products or 400 offers\n",
+                false => "Catalog exceeds 1000 combined rows or 400 matching offers\n",
             },
         },
         false => "Could not read supplier catalog\n",

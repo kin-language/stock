@@ -635,7 +635,7 @@ Mint: No matching supplier
 Tea: Alpine (CH, min 4)
 ```
 
-Pass a positive integer after `--swiss`. At `12`, Alpine also qualifies for Coffee. Matching suppliers appear in order of minimum quantity, then name, then ID. Both modes keep every product and read one snapshot. The limits are 100 products and 400 matching offers. A supplier that qualifies for two SKUs counts twice.
+Pass a positive integer after `--swiss`. At `12`, Alpine also qualifies for Coffee. Matching suppliers appear in order of minimum quantity, then name, then ID. Both modes use `with()` to keep every product, even those with no matching offers.
 
 The third command, `--swiss-coverage 6`, lists SKUs without loading supplier details. `whereHas()` and `whereDoesntHave()` split the products in one snapshot. Each test puts both conditions on the same offer. Coffee stays uncovered because Alpine’s country and Riva’s minimum cannot be combined.
 
@@ -652,7 +652,9 @@ The fourth command, `--swiss-matches 6`, uses `withWhereHas()` to select only SK
 Tea: Alpine (CH, min 4)
 ```
 
-The limits apply to 100 matching products and 400 matching offers. If no products qualify, the command prints nothing. A SKU with only missing suppliers drops out. If a SKU qualifies through another offer, a missing supplier on any offer within the quantity limit fails the entire report before it prints any rows.
+`--swiss-matches` filters products before paging. If no products qualify, the command prints nothing. A SKU with only missing suppliers drops out. If a SKU qualifies through another offer, a missing supplier on any offer within the quantity limit fails the entire report.
+
+The default, `--swiss` and `--swiss-matches` reports use `$tx->page()` to read 100 SKUs at a time in SKU order from one snapshot. Each page loads complete supplier lists. The whole report accepts up to **1,000 products and matching offers combined**, including at most **400 matching offers**. A supplier that qualifies for two SKUs counts twice. If any page fails or either limit is exceeded, the command exits with status 1 without printing any rows.
 
 Use `--swiss-summary 6` to see whether increasing the order would help:
 
