@@ -589,6 +589,8 @@ All `pick-counts` modes need only live-read access. `kin permissions` shows the 
 ```sh
 kin permissions bin/suppliers.kin
 kin build bin/suppliers.kin
+kin permissions bin/offer.kin
+kin build bin/offer.kin
 python3 - <<'PY'
 import sqlite3, subprocess, tempfile
 from pathlib import Path
@@ -616,6 +618,12 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([*command, '--', '--swiss-coverage', '6'], check=True)
     subprocess.run([*command, '--', '--swiss-matches', '6'], check=True)
     subprocess.run([*command, '--', '--swiss-summary', '6'], check=True)
+
+    offer = ['./build/offer', f'--allow-sqlite-write=sourcing={path}', '--']
+    subprocess.run([*offer, 'attach', 'Mint', '20', '5'], check=True)
+    subprocess.run([*command, '--', '--swiss-matches', '6'], check=True)
+    subprocess.run([*offer, 'detach', 'Mint', '20'], check=True)
+    subprocess.run([*offer, 'detach', 'Mint', '20'], check=True)
 PY
 ```
 
@@ -665,6 +673,20 @@ Tea: Eligible: 1 | Minimum: 4
 ```
 
 `withAggregate()` counts Swiss suppliers that accept six units and uses `minPivot('min_units')` across **all** Swiss offers for each SKU. Coffee needs 12 units even though Riva accepts six in Italy. Mint has no Swiss offer at any quantity. Both metrics ignore offers with missing suppliers. The summary accepts up to 100 products without loading supplier lists or applying the 400-offer limit.
+
+### Add or remove one offer
+
+The last four commands use [offer](bin/offer.kin) to add Alpine to Mint, check the result with the read-only report, then remove that pair twice:
+
+```text
+Offers changed: 1
+Mint: Alpine (CH, min 5)
+Tea: Alpine (CH, min 4)
+Offers changed: 1
+Offers changed: 0
+```
+
+`attach SKU SUPPLIER_ID MIN_UNITS` requires an existing product and supplier and a minimum of 1 to 9999 units. A duplicate pair fails without replacing the original minimum. `detach SKU SUPPLIER_ID` succeeds with zero changes if the pair is absent. Only `offer` needs the `sourcing` write grant. Each call allows at most one change and leaves the supplier’s other offers intact.
 
 ## Import bin assignments
 

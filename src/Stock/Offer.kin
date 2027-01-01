@@ -1,0 +1,8 @@
+namespace App\Stock;
+
+#[Row]
+#[Record]
+final class Offer
+{
+    public Int $min_units;
+}

@@ -1,3 +1,5 @@
+use App\Stock\Offer;
+use App\Stock\ProductRelation;
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
@@ -5,15 +7,6 @@ use Kin\Database\ReadTransactionFailure;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\IO\Stderr;
-
-enum ProductRelation {
-    #[BelongsToMany('offers.sku', 'offers.supplier_id')]
-    case Suppliers;
-}
-
-#[Row] #[Record] final class Offer {
-    public Int $min_units;
-}
 
 #[Row] #[Record] final class Supplier {
     public String $name;

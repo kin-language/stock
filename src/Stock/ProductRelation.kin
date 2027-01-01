@@ -1,0 +1,7 @@
+namespace App\Stock;
+
+enum ProductRelation
+{
+    #[BelongsToMany('offers.sku', 'offers.supplier_id')]
+    case Suppliers;
+}
