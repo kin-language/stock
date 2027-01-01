@@ -609,10 +609,14 @@ with tempfile.TemporaryDirectory() as directory:
             ('Coffee', 20, 12), ('Tea', 20, 4), ('Coffee', 3, 6);
     """)
     db.close()
-    subprocess.run(['./build/suppliers', f'--allow-sqlite-live-read=sourcing={path}',
-                    '--allow-sqlite-read-scope=sourcing'], check=True)
+    command = ['./build/suppliers', f'--allow-sqlite-live-read=sourcing={path}',
+               '--allow-sqlite-read-scope=sourcing']
+    subprocess.run(command, check=True)
+    subprocess.run([*command, '--', '--swiss', '6'], check=True)
 PY
 ```
+
+The first command lists all suppliers in ID order, so Riva (3) comes before Alpine (20):
 
 ```text
 Coffee: Riva (IT), Alpine (CH)
@@ -620,7 +624,15 @@ Mint: No supplier
 Tea: Alpine (CH)
 ```
 
-The report reads products and their suppliers in one snapshot. Suppliers appear in ID order, so Riva (3) comes before Alpine (20). The limit is 100 products and 400 offers. Alpine counts twice because it supplies two SKUs. The report lists all sources regardless of country or minimum order. `min_units` belongs to each offer, so a six-unit order meets Alpine’s minimum for Tea but not for Coffee.
+The second command looks for Swiss suppliers for an order of six units per SKU. `where('country', 'CH')` checks the supplier. `wherePivot('min_units', '<=', $units)` checks each offer. Riva meets the quantity but is in Italy. Alpine requires 12 units for Coffee and only 4 for Tea:
+
+```text
+Coffee: No matching supplier
+Mint: No matching supplier
+Tea: Alpine (CH)
+```
+
+Pass a positive integer after `--swiss`. At `12`, Alpine also qualifies for Coffee. Matching suppliers appear in order of minimum quantity, then name, then ID. Both modes keep every product and read one snapshot. The limits are 100 products and 400 matching offers. A supplier that qualifies for two SKUs counts twice.
 
 ## Import bin assignments
 
