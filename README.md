@@ -473,6 +473,7 @@ kin build bin/barcode-sheet.kin
     ./build/catalog "$live" -- name --backward
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --from 42
+    ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --matching-from 42
 )
 ```
 
@@ -494,7 +495,10 @@ Mint: 42
 Tea: No barcode
 ```
 
-The last command starts at `42`, inclusive. `ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code')` filters and sorts the codes as text, leaving the product list intact. Coffee’s `00042` and `00043` sort before `42`, so Coffee prints `No matching barcode`. Mint still prints `42`. Use `--from 43` to see all five products with no matching codes.
+Both filters start at the supplied code, inclusive, and compare codes as text. Coffee’s `00042` and `00043` sort before `42`.
+
+- `--from 42` keeps every product. Mint prints `42` and the other four products print `No matching barcode`.
+- `--matching-from 42` prints only `Mint: 42`. `withWhereHas()` filters products before paging and loads only qualifying codes. For example, `--matching-from 00043` prints `Coffee: 00043` and `Mint: 42`. A lower bound of `43` produces an empty sheet.
 
 The sheet accepts **1,000 products and matching barcodes combined**, with at most **400 matching barcodes** across all pages. For example, 600 products with 400 matching codes fit exactly. The lookahead row that tells Kin another page exists does not count toward the limit. Exceeding either limit exits with status 1 before the command prints any rows.
 

@@ -22,10 +22,12 @@ enum ProductRelation {
 
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
+$mode = $args[0] ?? '';
+$matching = $mode == '--matching-from';
 // Barcode IDs are nonempty, so the empty lower bound includes every code.
 $from = $args[1] ?? '';
-if (!$args->isEmpty() && ($args->count() != 2 || ($args[0] ?? '') != '--from' || $from->isEmpty() || $from->byteLength() > 32)) {
-    Stderr::write("Usage: barcode-sheet [-- --from CODE]\n");
+if (!$args->isEmpty() && ($args->count() != 2 || ($mode != '--from' && !$matching) || $from->isEmpty() || $from->byteLength() > 32)) {
+    Stderr::write("Usage: barcode-sheet [-- --from CODE | -- --matching-from CODE]\n");
     return ExitStatus::Usage;
 }
 $sheet = Sqlite::readTransaction<List<ProductCodes>, String>('warehouse', fn ($tx) {
@@ -33,9 +35,14 @@ $sheet = Sqlite::readTransaction<List<ProductCodes>, String>('warehouse', fn ($t
     ?String $cursor = null;
     $matches = 0;
     while (true) {
-        $page = $tx->page<ProductCodes>(Query::table('products')->orderBy('sku')
-            ->with(barcodes: ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code'),
-                maxRows: 400), size: 100, after: $cursor)?;
+        $page = match ($matching) {
+            true => $tx->page<ProductCodes>(Query::table('products')->orderBy('sku')
+                ->withWhereHas(barcodes: ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code'),
+                    maxRows: 400), size: 100, after: $cursor)?,
+            false => $tx->page<ProductCodes>(Query::table('products')->orderBy('sku')
+                ->with(barcodes: ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code'),
+                    maxRows: 400), size: 100, after: $cursor)?,
+        };
         foreach ($page->items as $row) {
             $matches = $matches + $row->barcodes->count();
             if ($matches > 400) {
