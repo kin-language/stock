@@ -29,17 +29,32 @@ if (!$args->isEmpty() && ($args->count() != 2 || ($args[0] ?? '') != '--from' ||
     return ExitStatus::Usage;
 }
 $sheet = Sqlite::readTransaction<List<ProductCodes>, String>('warehouse', fn ($tx) {
-    $products = $tx->all<ProductCodes>(Query::table('products')->orderBy('sku')
-        ->with(barcodes: ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code'),
-            maxRows: 400), maxRows: 100)?;
-    return Ok($products);
+    MutableList<ProductCodes> $products = [];
+    ?String $cursor = null;
+    $matches = 0;
+    while (true) {
+        $page = $tx->page<ProductCodes>(Query::table('products')->orderBy('sku')
+            ->with(barcodes: ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code'),
+                maxRows: 400), size: 100, after: $cursor)?;
+        foreach ($page->items as $row) {
+            $matches = $matches + $row->barcodes->count();
+            if ($matches > 400) {
+                return Err(ReadTransactionFailure::Aborted("Sheet exceeds 400 matching barcodes\n"));
+            }
+            $products[] = $row;
+        }
+        $cursor = $page->next;
+        if ($cursor == null) { break; }
+    }
+    return Ok($products->freeze());
 });
 
 ($rows, $problem) = match ($sheet) {
     Ok($products) => ($products, ''),
     Err(ReadTransactionFailure::Busy) => ([], "Bin database is busy\n"),
+    Err(ReadTransactionFailure::Aborted($reason)) => ([], $reason),
     Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
-        true => "Sheet exceeds 100 products or 400 total barcodes\n",
+        true => "Sheet exceeds 1000 combined rows or 400 matching barcodes\n",
         false => "Could not read barcode sheet\n",
     }),
     Err($error) => ([], "Could not read barcode sheet\n"),

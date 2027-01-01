@@ -484,7 +484,7 @@ Only the fixture creates products. The scanner and catalog need live-read access
 
 ### Print one line per product
 
-The [barcode sheet](bin/barcode-sheet.kin) uses its extra read-scope grant to read products and barcodes from the same snapshot. Inside `Sqlite::readTransaction`, `with()` loads matching codes in one additional query. Without a filter the sheet prints:
+The [barcode sheet](bin/barcode-sheet.kin) uses its extra read-scope grant to read every page from the same snapshot. Inside `Sqlite::readTransaction`, `$tx->page()` reads 100 products at a time in SKU order. `with()` loads matching codes for each page in one additional query. Without a filter the sheet prints:
 
 ```text
 Cocoa: No barcode
@@ -496,7 +496,7 @@ Tea: No barcode
 
 The last command starts at `42`, inclusive. `ProductRelation::Barcodes->where('code', '>=', $from)->orderBy('code')` filters and sorts the codes as text, leaving the product list intact. Coffee’s `00042` and `00043` sort before `42`, so Coffee prints `No matching barcode`. Mint still prints `42`. Use `--from 43` to see all five products with no matching codes.
 
-The sheet accepts up to 100 products and **400 matching barcodes total**. For example, 201 matching codes for Coffee and 200 for Mint exceed the limit. Either limit fails the whole command with status 1 before it prints any rows.
+The sheet accepts **1,000 products and matching barcodes combined**, with at most **400 matching barcodes** across all pages. For example, 600 products with 400 matching codes fit exactly. The lookahead row that tells Kin another page exists does not count toward the limit. Exceeding either limit exits with status 1 before the command prints any rows.
 
 ## Import bin assignments
 
