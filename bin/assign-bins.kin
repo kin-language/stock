@@ -4,9 +4,9 @@ use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteWriteFailure;
 use Kin\Http\Fields;
-use Kin\Http\FormFeedback;
 use Kin\Http\Query as HttpQuery;
 use Kin\Http\ValidationErrors;
+use Kin\Http\ValidationFailure;
 use Kin\IO\Stderr;
 use Kin\IO\Stdin;
 
@@ -43,12 +43,10 @@ if ($fields == null) {
     Stderr::write("Expected a URL-encoded form of at most 65536 bytes\n");
     return ExitStatus::Failure;
 }
-(?BinForm, ?ValidationErrors) $checked = match ($fields->validate<BinForm>()) {
+(?BinForm, ?ValidationErrors) $checked = match (ValidationErrors::collect($fields->validate<BinForm>())) {
     Ok($valid) => ($valid, null),
-    Err($errors) => match (FormFeedback::errorsOnly($errors)) {
-        Ok($details) => (null, $details),
-        Err($error) => (null, null),
-    },
+    Err(ValidationFailure::Invalid($details)) => (null, $details),
+    Err($error) => (null, null),
 };
 ($form, $feedback) = $checked;
 if ($form == null) {

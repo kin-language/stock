@@ -34,7 +34,7 @@ if ($individual) {
         Err($error) => [],
     };
     if ($rows->isEmpty() || $rows->count() > 128 ||
-        !$rows->filter(fn ($row) => $row->min_units < 1 || $row->min_units > 9999)->isEmpty()) {
+        $rows->any(fn ($row) => $row->min_units < 1 || $row->min_units > 9999)) {
         Stderr::write("Expected 1 to 128 offers with distinct supplier_id and min_units from 1 to 9999\n");
         return ExitStatus::Usage;
     }

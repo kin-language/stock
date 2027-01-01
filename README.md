@@ -831,7 +831,7 @@ print(json.dumps([form, *rows], indent=2))'
 
 In `BinForm`, `bins[*]` shows the row count and `distinctBy: sku`. Follow its `record` to `BinLine` for `TrimAscii` and the limits of 64 code points per SKU and 128 per label. Replace `*` with a numeric index when submitting a field, for example `bins[0][sku]`.
 
-This example submits `Coffee` twice with different labels. `FormFeedback::errorsOnly()` lets the command print both field paths and their `not_distinct` codes without echoing submitted values. Nothing changes until the second SKU is corrected to `coffee`. The command then updates one row and inserts another in a single upsert.
+This example submits `Coffee` twice with different labels. `ValidationErrors::collect()` returns the validated form or a typed failure. The command prints both field paths and their `not_distinct` codes without echoing submitted values. Nothing changes until the second SKU is corrected to `coffee`. The command then updates one row and inserts another in a single upsert.
 
 ```sh
 kin permissions bin/assign-bins.kin
