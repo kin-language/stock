@@ -11,6 +11,15 @@ enum PickRelation {
     case Lines;
 }
 
+enum PickReport { case Counts; case Units; case Flags; }
+
+#[Row] #[Record] final class PickFlags {
+    public Int $id;
+    public String $destination;
+    public Bool $hasLines;
+    public Bool $hasLarge;
+}
+
 #[Row] #[Record] final class PickCounts {
     public Int $id;
     public String $destination;
@@ -37,18 +46,35 @@ function pickFailure(SqliteLiveFailure $error): String {
 
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
-if (!$args->isEmpty() && ($args->count() != 1 || ($args[0] ?? '') != '--units')) {
-    Stderr::write("Usage: pick-counts [-- --units]\n");
+$report = PickReport::Counts;
+if ($args->count() == 1 && ($args[0] ?? '') == '--units') {
+    $report = PickReport::Units;
+} else if ($args->count() == 1 && ($args[0] ?? '') == '--flags') {
+    $report = PickReport::Flags;
+} else if (!$args->isEmpty()) {
+    Stderr::write("Usage: pick-counts [-- --units | -- --flags]\n");
     return ExitStatus::Usage;
 }
-($lines, $problem) = match ($args->isEmpty()) {
-    true => match (Sqlite::liveAll<PickCounts>('picking', Query::table('pick_lists')->orderBy('id')
+($lines, $problem) = match ($report) {
+    PickReport::Flags => match (Sqlite::liveAll<PickFlags>('picking', Query::table('pick_lists')->orderBy('id')
+        ->withExists(hasLines: PickRelation::Lines, hasLarge: PickRelation::Lines->where('units', '>', 10)),
+        maxRows: 100)) {
+        Ok($rows) => ($rows->map(fn ($list) {
+            $status = match ($list->hasLines) {
+                false => 'No items',
+                true => match ($list->hasLarge) { true => 'Large pick', false => 'Standard pick' },
+            };
+            return "List {$list->id}: {$list->destination} | {$status}";
+        }), ''),
+        Err($error) => ([], pickFailure($error)),
+    },
+    PickReport::Counts => match (Sqlite::liveAll<PickCounts>('picking', Query::table('pick_lists')->orderBy('id')
         ->withCount(total: PickRelation::Lines, large: PickRelation::Lines->where('units', '>', 10)),
         maxRows: 100)) {
         Ok($rows) => ($rows->map(fn ($list) => "List {$list->id}: {$list->destination} | Lines: {$list->total} | Over 10 units: {$list->large}"), ''),
         Err($error) => ([], pickFailure($error)),
     },
-    false => match (Sqlite::liveAll<PickTotals>('picking', Query::table('pick_lists')->orderBy('id')
+    PickReport::Units => match (Sqlite::liveAll<PickTotals>('picking', Query::table('pick_lists')->orderBy('id')
         ->withAggregate(total: PickRelation::Lines->count(), units: PickRelation::Lines->sum('units')),
         maxRows: 100)) {
         Ok($rows) => ($rows->map(fn ($list) {
