@@ -536,7 +536,7 @@ For a quick check, `-- --flags` uses `withExists()` to ask whether a list has an
 
 To decide what to pick first, use `-- --priority`. `withAggregate()` computes the large-pick flag and total units. `havingNotNull('units')` drops empty lists. Large picks come first, then standard picks. Within each group, higher totals come first and the lower list ID breaks ties. For example, one line of 11 units takes priority over two lines of 10.
 
-Run all three reports from the project root. The example creates a temporary database and uses [add-pick-line](bin/add-pick-line.kin) to append each item through `PickRelation::Lines->create()`. The list ID supplies the foreign key. Adding the same SKU again creates another line. Only the writer needs the `picking` write grant.
+Run all three reports from the project root. The example creates a temporary database and uses [add-pick-line](bin/add-pick-line.kin) to append each item through `PickRelation::Lines->create()`. The list ID supplies the foreign key. `$tx->insertGetId()` returns the new line ID, which the command prints after commit. Adding the same SKU again creates a distinct line. The writer needs only the `picking` write grant.
 
 ```sh
 kin permissions bin/add-pick-line.kin
@@ -579,9 +579,9 @@ PY
 ```
 
 ```text
-Added pick line to list 1
-Added pick line to list 1
-Added pick line to list 3
+Added pick line 1 to list 1
+Added pick line 2 to list 1
+Added pick line 3 to list 3
 List 1: Zürich
   11 × Coffee: House blend
   10 × Mint: Peppermint tea
@@ -1020,11 +1020,11 @@ kin build bin/move-bin-server.kin
 )
 ```
 
-In a third terminal, paste the printed `cert=...` line. The first move returns 204. Repeating it returns 409 because the old label no longer matches.
+In a third terminal, paste the printed `cert=...` line. The first move returns 204 with the committed audit ID from `$tx->insertGetId()` in `X-Stock-Move-Id`. Use that ID to review the move below. Repeating the request returns 409 without an ID because the old label no longer matches.
 
 ```sh
 move_coffee() {
-    curl --noproxy '*' --cacert "$cert" --http1.1 -sS -w '%{http_code}\n' \
+    curl --noproxy '*' --cacert "$cert" --http1.1 -sS -w '%{http_code} move=%header{x-stock-move-id}\n' \
         -H 'Origin: https://127.0.0.1:8444' -H 'Content-Type: application/json' \
         --data '{"sku":"Coffee","currentLabel":"Zürich / B-12","newLabel":"Zürich / C-7"}' \
         https://127.0.0.1:8444/bin/move
@@ -1034,6 +1034,8 @@ move_coffee
 curl --noproxy '*' -fsS 'http://127.0.0.1:8080/bin?sku=Coffee'
 # Zürich / C-7
 ```
+
+`$request->validateJson<BinMove>()` checks the body before the transaction. For example, `{"sku":false,"currentLabel":7}` has two wrong types and a missing `newLabel`. The response is 400 with `X-Stock-Input-Errors: 3` and no submitted values. The listener rejects malformed JSON before the handler runs, so those 400 responses have no count.
 
 Empty fields or identical labels return 422. A busy writer returns 503. After a 500 or lost connection, check the stored label and audit log before retrying because the move may have committed.
 

@@ -3,6 +3,7 @@ use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteWriteFailure;
+use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
 
 #[Row] #[Record] final class PickItem {
@@ -22,18 +23,24 @@ if ($args->count() != 3 || $id != "{$list}" || $sku->isEmpty() || $sku->byteLeng
     Stderr::write("Usage: add-pick-line -- LIST_ID SKU UNITS (1-9999)\n");
     return ExitStatus::Usage;
 }
-$result = Sqlite::execute('picking', PickRelation::Lines->create(
-    parent: $list, row: new PickItem($sku, $units)
-), maxChanges: 1);
-$problem = match ($result) {
-    Ok($count) => '',
-    Err(SqliteWriteFailure::Constraint) => "Check that the pick list and product exist\n",
-    Err(SqliteWriteFailure::Busy) => "Picking database is busy\n",
-    Err(SqliteWriteFailure::CommitUnknown) => "Check the pick list before retrying: commit outcome unknown\n",
-    Err($error) => "Could not add pick line\n",
+$result = Sqlite::transaction<Int, String>('picking', fn ($tx) {
+    return $tx->insertGetId(PickRelation::Lines->create(parent: $list, row: new PickItem($sku, $units)));
+}, maxChanges: 1);
+($ok, $message) = match ($result) {
+    Ok($line) => (true, "Added pick line {$line} to list {$list}\n"),
+    Err(TransactionFailure::Database($error)) => (false, match ($error) {
+        SqliteWriteFailure::Constraint => "Check that the pick list and product exist\n",
+        SqliteWriteFailure::Busy => "Picking database is busy\n",
+        SqliteWriteFailure::CommitUnknown => "Check the pick list before retrying: commit outcome unknown\n",
+        SqliteWriteFailure::TooManyChanges => "Too many pick line changes\n",
+        SqliteWriteFailure::TooLarge => "Pick line too large\n",
+        SqliteWriteFailure::Query => "Could not add pick line\n",
+        SqliteWriteFailure::Io => "Picking database unavailable\n",
+    }),
+    Err($error) => (false, "Could not add pick line\n"),
 };
-if (!$problem->isEmpty()) {
-    Stderr::write($problem);
+if (!$ok) {
+    Stderr::write($message);
     return ExitStatus::Failure;
 }
-echo "Added pick line to list {$list}\n";
+echo $message;

@@ -24,8 +24,12 @@ enum MoveError { case NoMatch; case UnexpectedCount; case UnexpectedLabel; }
 
 #[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite, Effect::HttpSqliteWriteScope, Effect::HttpSqliteTransactionRead)]
 function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): Result<Response, HttpFailure> {
-    ?BinMove $move = match ($request->json<BinMove>()) { Ok($value) => $value, Err($error) => null };
-    if ($move == null) { return Response::empty(400); }
+    (?BinMove, Int) $checked = match ($request->validateJson<BinMove>()) {
+        Ok($value) => ($value, 0),
+        Err($errors) => (null, $errors->count()),
+    };
+    ($move, $issues) = $checked;
+    if ($move == null) { return (Response::empty(400)?)->withHeader('X-Stock-Input-Errors', "{$issues}"); }
     if ($move->sku->isEmpty() || $move->currentLabel->isEmpty() || $move->newLabel->isEmpty() ||
         $move->currentLabel == $move->newLabel) {
         return Response::empty(422);
@@ -38,11 +42,10 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
         )?;
         if ($changed == 0) { return Err(RequestTransactionFailure::Aborted(MoveError::NoMatch)); }
         if ($changed != 1) { return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedCount)); }
-        $logged = $tx->execute(
+        $moveId = $tx->insertGetId(
             Query::table('bin_moves')->insert(warehouse: $warehouse, sku: $move->sku,
                 old_label: $move->currentLabel, new_label: $move->newLabel),
         )?;
-        if ($logged != 1) { return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedCount)); }
         $pending = $tx->one<BinLabel>(
             Query::table('bins')->where('warehouse', $warehouse)->where('sku', $move->sku),
         )?;
@@ -50,10 +53,10 @@ function moveBin(Request $request, RouteMatch<String> $hit, SqliteWriter $db): R
         if ($label == null || $label != $move->newLabel) {
             return Err(RequestTransactionFailure::Aborted(MoveError::UnexpectedLabel));
         }
-        return Ok($logged);
+        return Ok($moveId);
     }, maxChanges: 2);
     return match ($result) {
-        Ok($count) => Response::empty(204),
+        Ok($id) => (Response::empty(204)?)->withHeader('X-Stock-Move-Id', "{$id}"),
         Err(RequestTransactionFailure::Aborted($reason)) => match ($reason) {
             MoveError::NoMatch => Response::empty(409),
             MoveError::UnexpectedCount => Response::empty(500),
