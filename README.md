@@ -593,6 +593,8 @@ kin permissions bin/offer.kin
 kin build bin/offer.kin
 kin permissions bin/sync-shortlist.kin
 kin build bin/sync-shortlist.kin
+kin permissions bin/sync-offers.kin
+kin build bin/sync-offers.kin
 python3 - <<'PY'
 import sqlite3, subprocess, tempfile
 from pathlib import Path
@@ -637,6 +639,12 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([*shortlist, '[3]', '--add'], check=True)
     subprocess.run([*shortlist, '[3]', '--add'], check=True)
     subprocess.run([*shortlist, '[3,7]', '--toggle', '[3]'], check=True)
+
+    offers = ['./build/sync-offers', f'--allow-sqlite-write=sourcing={path}',
+              '--allow-sqlite-transaction-read=sourcing', '--', 'Coffee', '[20,7]', '8']
+    subprocess.run(offers, check=True)
+    subprocess.run(offers, check=True)
+    subprocess.run([*offers, '--replace'], check=True)
 PY
 ```
 
@@ -724,6 +732,20 @@ Shortlist: 1 added, 1 removed
 `syncWithoutDetaching()` checks only the requested IDs, so `--add` works even when the shortlist already exceeds 128 entries. Full replacement with `sync()` requires at most 128 existing entries and can remove 128 and add 128 in one transaction.
 
 All three modes need the `sourcing` write and transaction-read grants. They write only to [quote_shortlists](database/migrations/sourcing/0002_create_quote_shortlists.kin), send no requests and leave offers and their minimums intact. An empty target list, duplicate ID, missing supplier or oversized input leaves the previous shortlist unchanged.
+
+### Set one minimum for several suppliers
+
+[sync-offers](bin/sync-offers.kin) takes a SKU, a JSON array of 1 to 128 distinct supplier IDs and a shared minimum of 1 to 9999 units. `Coffee '[20,7]' 8` uses `upsertPivotValues()` to lower Alpine’s minimum to eight and add Berg at eight. Riva keeps its six-unit offer. Repeating the command counts both existing offers as matches even though neither value changes.
+
+**`--replace` removes omitted offers for that SKU.** The last call uses `syncWithPivotValues()` to keep Alpine and Berg and remove Riva:
+
+```text
+Offers: 1 added, 1 matched, 0 removed
+Offers: 0 added, 2 matched, 0 removed
+Offers: 0 added, 2 matched, 1 removed
+```
+
+Both modes use one `Offer` record and require the `sourcing` write and transaction-read grants. Only replacement limits the existing set to 128 offers. A missing supplier rolls back the entire batch. Neither mode changes other SKUs or quote shortlists.
 
 ## Import bin assignments
 
