@@ -1,0 +1,48 @@
+use App\Stock\ProductRelation;
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\Database\SqliteWriteFailure;
+use Kin\Database\SyncResult;
+use Kin\Database\TransactionFailure;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$sku = $args[0] ?? '';
+List<Int> $targets = match (Json::decode<List<Int>>($args[1] ?? '')) {
+    Ok($ids) => $ids,
+    Err($error) => [],
+};
+if ($args->count() != 2 || $sku->isEmpty() || $sku->byteLength() > 64 || $targets->isEmpty() || $targets->count() > 128) {
+    Stderr::write("Usage: sync-shortlist -- SKU '[20,3]' (complete list of 1 to 128 distinct supplier IDs)\n");
+    return ExitStatus::Usage;
+}
+
+$result = Sqlite::transaction<SyncResult, String>('sourcing', fn ($tx) {
+    return $tx->sync(ProductRelation::Shortlist, parent: $sku, targets: $targets, maxCurrent: 128);
+}, maxChanges: 256);
+
+($ok, $message) = match ($result) {
+    Ok($changes) => (true, "Shortlist: {$changes->attached} added, {$changes->detached} removed\n"),
+    Err(TransactionFailure::Read($reason)) => (false, match ($reason == SqliteFailure::TooManyRows) {
+        true => "Existing shortlist exceeds 128 suppliers\n",
+        false => "Could not read existing shortlist\n",
+    }),
+    Err(TransactionFailure::Database($reason)) => (false, match ($reason) {
+        SqliteWriteFailure::Constraint => "Use an existing SKU and distinct existing supplier IDs\n",
+        SqliteWriteFailure::Busy => "Supplier database is busy\n",
+        SqliteWriteFailure::CommitUnknown => "Check the shortlist before retrying: commit outcome unknown\n",
+        SqliteWriteFailure::TooManyChanges => "Shortlist exceeded 256 changes\n",
+        SqliteWriteFailure::TooLarge => "Shortlist inputs too large\n",
+        SqliteWriteFailure::Query => "Could not update shortlist\n",
+        SqliteWriteFailure::Io => "Supplier storage unavailable\n",
+    }),
+    Err($error) => (false, "Could not sync supplier shortlist\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;

@@ -1,0 +1,10 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('quote_shortlists', [
+        Schema::foreignStringId('sku', 'products', 'sku'),
+        Schema::foreignId('supplier_id', 'suppliers', 'id'),
+    ]),
+    Schema::unique('quote_shortlists', 'one_shortlist_entry_per_supplier', ['sku', 'supplier_id']),
+    Schema::index('quote_shortlists', 'shortlists_by_supplier', ['supplier_id']),
+];

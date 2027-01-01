@@ -591,6 +591,8 @@ kin permissions bin/suppliers.kin
 kin build bin/suppliers.kin
 kin permissions bin/offer.kin
 kin build bin/offer.kin
+kin permissions bin/sync-shortlist.kin
+kin build bin/sync-shortlist.kin
 python3 - <<'PY'
 import sqlite3, subprocess, tempfile
 from pathlib import Path
@@ -624,6 +626,11 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([*command, '--', '--swiss-matches', '6'], check=True)
     subprocess.run([*offer, 'detach', 'Mint', '20'], check=True)
     subprocess.run([*offer, 'detach', 'Mint', '20'], check=True)
+
+    shortlist = ['./build/sync-shortlist', f'--allow-sqlite-write=sourcing={path}',
+                 '--allow-sqlite-transaction-read=sourcing', '--', 'Coffee']
+    for ids in ['[20,3]', '[3,20]', '[20]']:
+        subprocess.run([*shortlist, ids], check=True)
 PY
 ```
 
@@ -676,7 +683,7 @@ Tea: Eligible: 1 | Minimum: 4
 
 ### Add or remove one offer
 
-The last four commands use [offer](bin/offer.kin) to add Alpine to Mint, check the result with the read-only report, then remove that pair twice:
+The example uses [offer](bin/offer.kin) to add Alpine to Mint, checks the result with the read-only report, then removes that pair twice:
 
 ```text
 Offers changed: 1
@@ -686,7 +693,19 @@ Offers changed: 1
 Offers changed: 0
 ```
 
-`attach SKU SUPPLIER_ID MIN_UNITS` requires an existing product and supplier and a minimum of 1 to 9999 units. A duplicate pair fails without replacing the original minimum. `detach SKU SUPPLIER_ID` succeeds with zero changes if the pair is absent. Only `offer` needs the `sourcing` write grant. Each call allows at most one change and leaves the supplier’s other offers intact.
+`attach SKU SUPPLIER_ID MIN_UNITS` requires an existing product and supplier and a minimum of 1 to 9999 units. A duplicate pair fails without replacing the original minimum. `detach SKU SUPPLIER_ID` succeeds with zero changes if the pair is absent. Each call uses the `sourcing` write grant, allows at most one change and leaves the supplier’s other offers intact.
+
+### Choose suppliers to ask for quotes
+
+[sync-shortlist](bin/sync-shortlist.kin) replaces one SKU’s **complete shortlist**. Pass a JSON array of 1 to 128 distinct supplier IDs. Omitted suppliers leave the shortlist, so never pass just one page of results. The example shortlists Alpine and Riva for Coffee, repeats the same set in reverse order, then keeps only Alpine:
+
+```text
+Shortlist: 2 added, 0 removed
+Shortlist: 0 added, 0 removed
+Shortlist: 0 added, 1 removed
+```
+
+The command writes only to [quote_shortlists](database/migrations/sourcing/0002_create_quote_shortlists.kin). It sends no requests and leaves both Coffee offers and their minimums intact. `sync()` needs the `sourcing` write and transaction-read grants. It checks up to 128 existing entries and can remove 128 and add 128 in one transaction. An empty list, duplicate ID, missing supplier or oversized set leaves the previous shortlist unchanged.
 
 ## Import bin assignments
 

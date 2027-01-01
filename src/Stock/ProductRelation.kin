@@ -4,4 +4,7 @@ enum ProductRelation
 {
     #[BelongsToMany('offers.sku', 'offers.supplier_id')]
     case Suppliers;
+
+    #[BelongsToMany('quote_shortlists.sku', 'quote_shortlists.supplier_id')]
+    case Shortlist;
 }
