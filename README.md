@@ -615,6 +615,7 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([*command, '--', '--swiss', '6'], check=True)
     subprocess.run([*command, '--', '--swiss-coverage', '6'], check=True)
     subprocess.run([*command, '--', '--swiss-matches', '6'], check=True)
+    subprocess.run([*command, '--', '--swiss-summary', '6'], check=True)
 PY
 ```
 
@@ -652,6 +653,16 @@ Tea: Alpine (CH)
 ```
 
 The limits apply to 100 matching products and 400 matching offers. If no products qualify, the command prints nothing. A SKU with only missing suppliers drops out. If a SKU qualifies through another offer, a missing supplier on any offer within the quantity limit fails the entire report before it prints any rows.
+
+Use `--swiss-summary 6` to see whether increasing the order would help:
+
+```text
+Coffee: Eligible: 0 | Minimum: 12
+Mint: Eligible: 0 | No Swiss supplier
+Tea: Eligible: 1 | Minimum: 4
+```
+
+`withAggregate()` counts Swiss suppliers that accept six units and uses `minPivot('min_units')` across **all** Swiss offers for each SKU. Coffee needs 12 units even though Riva accepts six in Italy. Mint has no Swiss offer at any quantity. Both metrics ignore offers with missing suppliers. The summary accepts up to 100 products without loading supplier lists or applying the 400-offer limit.
 
 ## Import bin assignments
 

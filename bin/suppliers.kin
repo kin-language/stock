@@ -25,6 +25,12 @@ enum ProductRelation {
     public String $sku;
 }
 
+#[Row] #[Record] final class SwissSummary {
+    public String $sku;
+    public Int $eligible;
+    public ?Int $minimum;
+}
+
 function skuList(List<ProductSku> $products): String {
     if ($products->isEmpty()) { return 'None'; }
     return $products->map(fn ($row) => $row->sku)->join(', ');
@@ -36,16 +42,31 @@ $mode = $args[0] ?? '';
 $coverage = $mode == '--swiss-coverage';
 $swiss = $mode == '--swiss';
 $matches = $mode == '--swiss-matches';
+$summary = $mode == '--swiss-summary';
 $units = 0;
 if (!$args->isEmpty()) {
     $raw = $args[1] ?? '';
     $units = match (Json::decode<Int>($raw)) { Ok($value) => $value, Err($error) => 0 };
-    if ($args->count() != 2 || (!$swiss && !$coverage && !$matches) || $units < 1 || $raw != "{$units}") {
-        Stderr::write("Usage: suppliers [-- --swiss UNITS | -- --swiss-coverage UNITS | -- --swiss-matches UNITS] (positive integer)\n");
+    if ($args->count() != 2 || (!$swiss && !$coverage && !$matches && !$summary) || $units < 1 || $raw != "{$units}") {
+        Stderr::write("Usage: suppliers [-- --swiss UNITS | -- --swiss-coverage UNITS | -- --swiss-matches UNITS | -- --swiss-summary UNITS] (positive integer)\n");
         return ExitStatus::Usage;
     }
 }
 $report = Sqlite::readTransaction<List<String>, String>('sourcing', fn ($tx) {
+    if ($summary) {
+        $rows = $tx->all<SwissSummary>(Query::table('products')->orderBy('sku')
+            ->withAggregate(
+                eligible: ProductRelation::Suppliers->where('country', 'CH')->wherePivot('min_units', '<=', $units)->count(),
+                minimum: ProductRelation::Suppliers->where('country', 'CH')->minPivot('min_units')
+            ), maxRows: 100)?;
+        return Ok($rows->map(fn ($row) {
+            $minimum = match ($row->minimum) {
+                null => 'No Swiss supplier',
+                Int $value => "Minimum: {$value}",
+            };
+            return "{$row->sku}: Eligible: {$row->eligible} | {$minimum}";
+        }));
+    }
     if ($coverage) {
         $covered = $tx->all<ProductSku>(Query::table('products')
             ->whereHas(ProductRelation::Suppliers->where('country', 'CH')->wherePivot('min_units', '<=', $units))
@@ -84,7 +105,10 @@ $report = Sqlite::readTransaction<List<String>, String>('sourcing', fn ($tx) {
     Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
         true => match ($coverage) {
             true => "More than 100 products in a coverage group\n",
-            false => "Catalog exceeds 100 products or 400 offers\n",
+            false => match ($summary) {
+                true => "Catalog exceeds 100 products\n",
+                false => "Catalog exceeds 100 products or 400 offers\n",
+            },
         },
         false => "Could not read supplier catalog\n",
     }),
