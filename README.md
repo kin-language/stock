@@ -746,6 +746,15 @@ To see which SKUs move most often, run `./build/move-reviews "$live" -- Zürich 
 
 The left join keeps unreviewed moves. Within each SKU, `Query::count()` counts all moves and `Query::count('move_reviews.move_id')` counts only those with a review. The same live-read grant covers both counts. The limit is 1,000 distinct SKUs, so a single SKU can have more than 1,000 moves. A 1,001st SKU fails the whole report.
 
+Add a reviewer name to see their share of each SKU’s moves:
+
+```sh
+./build/move-reviews "$live" -- Zürich by-sku Sam  # Coffee: 1 total, 1 reviewed by Sam
+./build/move-reviews "$live" -- Zürich by-sku Lee  # Coffee: 1 total, 0 reviewed by Lee
+```
+
+`onValue('move_reviews.reviewer', $reviewer)` matches the exact name in the left join’s `ON` clause after the foreign key match. Sam’s move still counts toward Lee’s total. A `where` filter on the reviewer would drop it along with moves awaiting review. Use plain `by-sku` for the warehouse’s pending count.
+
 Run `./build/move-reviews "$live" -- Zürich repeat-unreviewed` to find SKUs moved at least twice in Zürich without a single review. The query applies `having('moves', '>=', 2)` and `having('reviewed', 0)` after grouping. A SKU with two pending moves and one reviewed move stays out. Only matching SKUs count toward the 1,000-group limit.
 
 Stop the reader with Ctrl+C to remove the disposable database.

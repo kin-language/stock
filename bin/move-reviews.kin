@@ -44,10 +44,13 @@ $status = $args[1] ?? '';
 $history = $status == 'history' || $status == 'history-by-sku';
 $summary = $status == 'by-sku' || $status == 'repeat-unreviewed';
 $backward = $history && $args->count() == 3 && ($args[2] ?? '') == '--backward';
-if (($args->count() != 2 && !$backward) || $warehouse->isEmpty() ||
+$reviewer = $args[2] ?? '';
+$byReviewer = $status == 'by-sku' && $args->count() == 3 && !$reviewer->trimAscii()->isEmpty();
+if (($args->count() != 2 && !$backward && !$byReviewer) || $warehouse->isEmpty() ||
     (!$history && !$summary && $status != 'pending' && $status != 'reviewed' && $status != 'pending-count')) {
     Stderr::write("Usage: move-reviews -- WAREHOUSE history|history-by-sku [--backward]\n");
-    Stderr::write("       move-reviews -- WAREHOUSE pending|reviewed|pending-count|by-sku|repeat-unreviewed\n");
+    Stderr::write("       move-reviews -- WAREHOUSE by-sku [REVIEWER]\n");
+    Stderr::write("       move-reviews -- WAREHOUSE pending|reviewed|pending-count|repeat-unreviewed\n");
     return ExitStatus::Usage;
 }
 
@@ -106,20 +109,29 @@ if ($history) {
 }
 
 if ($summary) {
-    $report = match ($status == 'repeat-unreviewed') {
+    $report = match ($byReviewer) {
         true => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
             ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
-            ->where('bin_moves.warehouse', $warehouse)
-            ->groupBy(sku: 'bin_moves.sku')
-            ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
-            ->having('moves', '>=', 2)->having('reviewed', 0)
-            ->orderByDesc('moves'), maxRows: 1000),
-        false => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
-            ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+            ->onValue('move_reviews.reviewer', $reviewer)
             ->where('bin_moves.warehouse', $warehouse)
             ->groupBy(sku: 'bin_moves.sku')
             ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
             ->orderByDesc('moves'), maxRows: 1000),
+        false => match ($status == 'repeat-unreviewed') {
+            true => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
+                ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+                ->where('bin_moves.warehouse', $warehouse)
+                ->groupBy(sku: 'bin_moves.sku')
+                ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
+                ->having('moves', '>=', 2)->having('reviewed', 0)
+                ->orderByDesc('moves'), maxRows: 1000),
+            false => Sqlite::liveAll<SkuReviews>('warehouse', Query::table('bin_moves')
+                ->leftJoin('move_reviews', 'bin_moves.id', 'move_reviews.move_id')
+                ->where('bin_moves.warehouse', $warehouse)
+                ->groupBy(sku: 'bin_moves.sku')
+                ->select(moves: Query::count(), reviewed: Query::count('move_reviews.move_id'))
+                ->orderByDesc('moves'), maxRows: 1000),
+        },
     };
     ($groups, $failure) = match ($report) {
         Ok($summaries) => ($summaries, ''),
@@ -138,8 +150,12 @@ if ($summary) {
         return ExitStatus::Failure;
     }
     foreach ($groups as $group) {
-        $pending = $group->moves - $group->reviewed;
-        echo "{$group->sku}: {$group->moves} total, {$group->reviewed} reviewed, {$pending} pending\n";
+        if ($byReviewer) {
+            echo "{$group->sku}: {$group->moves} total, {$group->reviewed} reviewed by {$reviewer}\n";
+        } else {
+            $pending = $group->moves - $group->reviewed;
+            echo "{$group->sku}: {$group->moves} total, {$group->reviewed} reviewed, {$pending} pending\n";
+        }
     }
     return ExitStatus::Success;
 }
