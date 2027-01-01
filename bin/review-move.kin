@@ -1,0 +1,35 @@
+use App\Stock\MoveRelation;
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class MoveReview {
+    public String $reviewer;
+}
+
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$id = $args[0] ?? '';
+$reviewer = ($args[1] ?? '')->trimAscii();
+$move = match (Json::decode<Int>($id)) { Ok($value) => $value, Err($error) => 0 };
+if ($args->count() != 2 || $id != "{$move}" || $reviewer->isEmpty()) {
+    Stderr::write("Usage: review-move -- MOVE_ID REVIEWER\n");
+    return ExitStatus::Usage;
+}
+$result = Sqlite::execute('warehouse', MoveRelation::Review->create(
+    parent: $move, row: new MoveReview($reviewer)
+), maxChanges: 1);
+$problem = match ($result) {
+    Ok($count) => '',
+    Err(SqliteWriteFailure::Constraint) => "Move does not exist or already has a review\n",
+    Err(SqliteWriteFailure::Busy) => "Warehouse database is busy\n",
+    Err(SqliteWriteFailure::CommitUnknown) => "Check the review before retrying: commit outcome unknown\n",
+    Err($error) => "Could not record move review\n",
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+echo "Reviewed move {$move}\n";

@@ -1,0 +1,9 @@
+namespace App\Stock;
+
+enum PickRelation
+{
+    #[HasMany('pick_lists.id', 'pick_lines.list_id')]
+    case Lines;
+    #[BelongsTo('pick_lines.sku', 'products.sku')]
+    case Product;
+}

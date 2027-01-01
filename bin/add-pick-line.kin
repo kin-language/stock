@@ -1,0 +1,39 @@
+use App\Stock\PickRelation;
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class PickItem {
+    public String $sku;
+    public Int $units;
+}
+
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$id = $args[0] ?? '';
+$sku = $args[1] ?? '';
+$raw = $args[2] ?? '';
+$list = match (Json::decode<Int>($id)) { Ok($value) => $value, Err($error) => 0 };
+$units = match (Json::decode<Int>($raw)) { Ok($value) => $value, Err($error) => 0 };
+if ($args->count() != 3 || $id != "{$list}" || $sku->isEmpty() || $sku->byteLength() > 64 ||
+    $units < 1 || $units > 9999 || $raw != "{$units}") {
+    Stderr::write("Usage: add-pick-line -- LIST_ID SKU UNITS (1-9999)\n");
+    return ExitStatus::Usage;
+}
+$result = Sqlite::execute('picking', PickRelation::Lines->create(
+    parent: $list, row: new PickItem($sku, $units)
+), maxChanges: 1);
+$problem = match ($result) {
+    Ok($count) => '',
+    Err(SqliteWriteFailure::Constraint) => "Check that the pick list and product exist\n",
+    Err(SqliteWriteFailure::Busy) => "Picking database is busy\n",
+    Err(SqliteWriteFailure::CommitUnknown) => "Check the pick list before retrying: commit outcome unknown\n",
+    Err($error) => "Could not add pick line\n",
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+echo "Added pick line to list {$list}\n";

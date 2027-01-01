@@ -5,11 +5,7 @@ use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteLiveFailure;
 use Kin\IO\Stderr;
-
-enum PickRelation {
-    #[HasMany('pick_lists.id', 'pick_lines.list_id')]
-    case Lines;
-}
+use App\Stock\PickRelation;
 
 enum PickReport { case Counts; case Units; case Flags; case Priority; }
 

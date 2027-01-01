@@ -6,11 +6,7 @@ use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteLiveFailure;
 use Kin\IO\Stderr;
-
-enum MoveRelation {
-    #[HasOne('bin_moves.id', 'move_reviews.move_id')]
-    case Review;
-}
+use App\Stock\MoveRelation;
 
 #[Row]
 #[Record]

@@ -516,9 +516,11 @@ For a quick check, `-- --flags` uses `withExists()` to ask whether a list has an
 
 To decide what to pick first, use `-- --priority`. `withAggregate()` computes the large-pick flag and total units. `havingNotNull('units')` drops empty lists. Large picks come first, then standard picks. Within each group, higher totals come first and the lower list ID breaks ties. For example, one line of 11 units takes priority over two lines of 10.
 
-Run all three reports from the project root. This creates a temporary database and leaves the warehouse alone:
+Run all three reports from the project root. The example creates a temporary database and uses [add-pick-line](bin/add-pick-line.kin) to append each item through `PickRelation::Lines->create()`. The list ID supplies the foreign key. Adding the same SKU again creates another line. Only the writer needs the `picking` write grant.
 
 ```sh
+kin permissions bin/add-pick-line.kin
+kin build bin/add-pick-line.kin
 kin permissions bin/pick-lists.kin
 kin build bin/pick-lists.kin
 kin permissions bin/pick-queue.kin
@@ -541,9 +543,11 @@ with tempfile.TemporaryDirectory() as directory:
         PRAGMA foreign_keys=ON;
         INSERT INTO products VALUES ('Coffee', 'House blend'), ('Mint', 'Peppermint tea');
         INSERT INTO pick_lists VALUES (1, 'Zürich'), (2, 'Bern'), (3, 'Basel');
-        INSERT INTO pick_lines VALUES (1, 1, 'Coffee', 11), (2, 1, 'Mint', 10), (3, 3, 'Coffee', 2);
     """)
     db.close()
+    add = ['./build/add-pick-line', f'--allow-sqlite-write=picking={path}', '--']
+    for line in [('1', 'Coffee', '11'), ('1', 'Mint', '10'), ('3', 'Coffee', '2')]:
+        subprocess.run([*add, *line], check=True)
     live = f'--allow-sqlite-live-read=picking={path}'
     for command in ['pick-lists', 'pick-queue']:
         subprocess.run([f'./build/{command}', live, '--allow-sqlite-read-scope=picking'], check=True)
@@ -555,6 +559,9 @@ PY
 ```
 
 ```text
+Added pick line to list 1
+Added pick line to list 1
+Added pick line to list 3
 List 1: Zürich
   11 × Coffee: House blend
   10 × Mint: Peppermint tea
@@ -645,6 +652,13 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(offers, check=True)
     subprocess.run(offers, check=True)
     subprocess.run([*offers, '--replace'], check=True)
+
+    pairs = '[{"supplier_id":20,"min_units":12},{"supplier_id":3,"min_units":6}]'
+    individual = ['./build/sync-offers', f'--allow-sqlite-write=sourcing={path}',
+                  '--allow-sqlite-transaction-read=sourcing', '--', 'Coffee', pairs, '--individual']
+    subprocess.run(individual, check=True)
+    subprocess.run([*individual, '--replace'], check=True)
+    subprocess.run(command, check=True)
 PY
 ```
 
@@ -746,6 +760,18 @@ Offers: 0 added, 2 matched, 1 removed
 ```
 
 Both modes use one `Offer` record and require the `sourcing` write and transaction-read grants. Only replacement limits the existing set to 128 offers. A missing supplier rolls back the entire batch. Neither mode changes other SKUs or quote shortlists.
+
+### Set a different minimum per supplier
+
+With `--individual`, pass 1 to 128 objects with `supplier_id` and `min_units` instead of an ID list and a shared minimum. Each ID must appear once. `upsertPivots()` restores Alpine’s minimum of 12 and adds Riva at six, keeping Berg. Adding `--replace` calls `syncPivots()` with the same two pairs, so both count as matches and Berg drops out. Tea’s offer from Alpine stays at four.
+
+```text
+Offers: 1 added, 1 matched, 0 removed
+Offers: 0 added, 2 matched, 1 removed
+Coffee: Riva (IT, min 6), Alpine (CH, min 12)
+Mint: No supplier
+Tea: Alpine (CH, min 4)
+```
 
 ## Import bin assignments
 
@@ -1011,24 +1037,20 @@ Keep the reader running after the HTTPS example. In the terminal with `$db` set,
 ```sh
 kin permissions bin/move-reviews.kin
 kin build bin/move-reviews.kin
+kin permissions bin/review-move.kin
+kin build bin/review-move.kin
 live="--allow-sqlite-live-read=warehouse=$db"
 ./build/move-reviews "$live" -- Zürich pending
-python3 - "$db" <<'PY'
-import sqlite3, sys
-
-db = sqlite3.connect(sys.argv[1])
-db.execute('PRAGMA foreign_keys = ON')
-db.execute("INSERT INTO move_reviews (move_id, reviewer) VALUES (1, 'Sam')")
-db.commit()
-db.close()
-PY
+./build/review-move --allow-sqlite-write=warehouse="$db" -- 1 Sam
 ./build/move-reviews "$live" -- Zürich pending
 ./build/move-reviews "$live" -- Zürich reviewed
 ```
 
+The [review writer](bin/review-move.kin) calls `MoveRelation::Review->create()` and prints `Reviewed move 1`. A second review fails without replacing Sam’s name.
+
 The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. The middle report is empty. Each report needs only live-read access and lists up to 1,000 matching moves in ID order. More matches fail the report without printing partial results.
 
-[move-reviews](bin/move-reviews.kin) declares `MoveRelation::Review` with `#[HasOne]` because the fifth migration makes `move_reviews.move_id` unique. `pending` and `pending-count` use `whereDoesntHave(MoveRelation::Review)`. `reviewed` uses `whereHas(MoveRelation::Review)`. SQLite checks for a matching review in the same statement without loading the reviewer. `kin permissions` lists these checks under `relationshipFilters`.
+[move-reviews](bin/move-reviews.kin) shares [MoveRelation::Review](src/Stock/MoveRelation.kin) with the writer. The fifth migration makes `move_reviews.move_id` unique, so the relationship is `#[HasOne]`. `pending` and `pending-count` use `whereDoesntHave(MoveRelation::Review)`. `reviewed` uses `whereHas(MoveRelation::Review)`. SQLite checks for a matching review in the same statement without loading the reviewer. `kin permissions` lists these checks under `relationshipFilters`.
 
 For the full audit history, run `./build/move-reviews "$live" -- Zürich history`. The sample prints `1 Coffee: Zürich / B-12 -> Zürich / C-7 (unspecified)`. This report includes reviewed and pending moves, highest ID first. It reads 100 moves at a time with `Sqlite::livePage`, starting with a null cursor and following `next` until it is null, even on a full final page.
 

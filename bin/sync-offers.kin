@@ -9,24 +9,55 @@ use Kin\Database\SqliteWriteFailure;
 use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
 
+#[Json] #[Record] final class SupplierMinimum {
+    public Int $supplier_id;
+    public Int $min_units;
+}
+
 #[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $sku = $args[0] ?? '';
+$input = $args[1] ?? '';
 $raw = $args[2] ?? '';
-$minimum = match (Json::decode<Int>($raw)) { Ok($value) => $value, Err($error) => 0 };
+$individual = $raw == '--individual';
 $replace = $args->count() == 4 && ($args[3] ?? '') == '--replace';
-List<Int> $targets = match (Json::decode<List<Int>>($args[1] ?? '')) {
-    Ok($ids) => $ids,
-    Err($error) => [],
-};
-if (($args->count() != 3 && !$replace) || $sku->isEmpty() || $sku->byteLength() > 64 ||
-    $targets->isEmpty() || $targets->count() > 128 || $minimum < 1 || $minimum > 9999 || $raw != "{$minimum}") {
-    Stderr::write("Usage: sync-offers -- SKU '[20,3]' MIN_UNITS [--replace] (1 to 128 distinct supplier IDs, 1 to 9999 units)\n");
+if (($args->count() != 3 && !$replace) || $sku->isEmpty() || $sku->byteLength() > 64) {
+    Stderr::write("Usage: sync-offers -- SKU (SUPPLIER_IDS MIN_UNITS | OFFERS --individual) [--replace]\n");
     return ExitStatus::Usage;
 }
-
-$offer = new Offer($minimum);
+List<Int> $targets = [];
+List<SupplierMinimum> $rows = [];
+$minimum = 0;
+if ($individual) {
+    $rows = match (Json::decode<List<SupplierMinimum>>($input)) {
+        Ok($items) => $items,
+        Err($error) => [],
+    };
+    if ($rows->isEmpty() || $rows->count() > 128 ||
+        !$rows->filter(fn ($row) => $row->min_units < 1 || $row->min_units > 9999)->isEmpty()) {
+        Stderr::write("Expected 1 to 128 offers with distinct supplier_id and min_units from 1 to 9999\n");
+        return ExitStatus::Usage;
+    }
+} else {
+    $targets = match (Json::decode<List<Int>>($input)) {
+        Ok($ids) => $ids,
+        Err($error) => [],
+    };
+    $minimum = match (Json::decode<Int>($raw)) { Ok($value) => $value, Err($error) => 0 };
+    if ($targets->isEmpty() || $targets->count() > 128 || $minimum < 1 || $minimum > 9999 || $raw != "{$minimum}") {
+        Stderr::write("Expected 1 to 128 distinct supplier IDs and 1 to 9999 units\n");
+        return ExitStatus::Usage;
+    }
+}
 $result = Sqlite::transaction<PivotSyncResult, String>('sourcing', fn ($tx) {
+    if ($individual) {
+        $entries = $rows->map(fn ($row) => ($row->supplier_id, new Offer($row->min_units)));
+        if ($replace) {
+            return $tx->syncPivots(ProductRelation::Suppliers, parent: $sku, entries: $entries, maxCurrent: 128);
+        }
+        return $tx->upsertPivots(ProductRelation::Suppliers, parent: $sku, entries: $entries);
+    }
+    $offer = new Offer($minimum);
     if ($replace) {
         return $tx->syncWithPivotValues(ProductRelation::Suppliers,
             parent: $sku, targets: $targets, pivot: $offer, maxCurrent: 128);

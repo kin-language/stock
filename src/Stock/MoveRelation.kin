@@ -1,0 +1,7 @@
+namespace App\Stock;
+
+enum MoveRelation
+{
+    #[HasOne('bin_moves.id', 'move_reviews.move_id')]
+    case Review;
+}

@@ -4,14 +4,8 @@ use Kin\Database\ReadTransactionFailure;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\IO\Stderr;
+use App\Stock\PickRelation;
 use App\Stock\Product;
-
-enum PickRelation {
-    #[HasMany('pick_lists.id', 'pick_lines.list_id')]
-    case Lines;
-    #[BelongsTo('pick_lines.sku', 'products.sku')]
-    case Product;
-}
 
 #[Row] #[Record] final class PickLine {
     public Int $units;
