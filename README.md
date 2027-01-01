@@ -456,6 +456,8 @@ Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither
 ```sh
 kin build bin/scan-barcode.kin
 kin build bin/catalog.kin
+kin permissions bin/barcode-sheet.kin
+kin build bin/barcode-sheet.kin
 (
     set -e
     dir=$(mktemp -d)
@@ -469,14 +471,29 @@ kin build bin/catalog.kin
     ./build/catalog "$live" -- sku --backward
     ./build/catalog "$live" -- name
     ./build/catalog "$live" -- name --backward
+    ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse
 )
 ```
 
-Only the fixture creates products. Both commands need live-read access alone. An unknown barcode exits with status 1. An empty code or one longer than 32 bytes exits with status 2.
+Only the fixture creates products. The scanner and catalog need live-read access alone. An unknown barcode exits with status 1. An empty code or one longer than 32 bytes exits with status 2.
 
 [catalog](bin/catalog.kin) reads two products per page. In `sku` order, `Sqlite::livePage` returns a `StringPage<Product>` for forward reads. Its `next` is the last SKU to pass as `after`, or `null` when finished. In `name` order, a `StringIdCursor<String>` carries both name and SKU so two products called `House blend` can straddle a page boundary without skipping either one.
 
 `--backward` starts with `before: null` and follows `previous`. Each page stays in ascending order. For example, `name --backward` prints `Coffee-Decaf` and `Mint`, then `Cocoa` and `Coffee`, then `Tea`. Each page is a fresh live read, so concurrent edits can change later results.
+
+### Print one line per product
+
+The last command prints a [barcode sheet](bin/barcode-sheet.kin). Its extra read-scope grant lets `Sqlite::readTransaction` read products and their barcodes from the same snapshot. `with(barcodes: ProductRelation::Barcodes, maxRows: 400)` loads all matching codes in one additional query. Products without a match get an empty list.
+
+```text
+Cocoa: No barcode
+Coffee: 00042, 00043
+Coffee-Decaf: No barcode
+Mint: 42
+Tea: No barcode
+```
+
+The sheet accepts up to 100 products and **400 barcodes total**. For example, 201 codes for Coffee and 200 for Mint exceed the limit. Either limit fails the whole command with status 1 before it prints any rows.
 
 ## Import bin assignments
 

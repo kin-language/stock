@@ -1,0 +1,48 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+
+enum ProductRelation {
+    #[HasMany('products.sku', 'barcodes.sku')]
+    case Barcodes;
+}
+
+#[Row] #[Record] final class Barcode {
+    public String $code;
+}
+
+#[Row] #[Record] final class ProductCodes {
+    public String $sku;
+    public List<Barcode> $barcodes;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$sheet = Sqlite::readTransaction<List<ProductCodes>, String>('warehouse', fn ($tx) {
+    $products = $tx->all<ProductCodes>(Query::table('products')->orderBy('sku')
+        ->with(barcodes: ProductRelation::Barcodes, maxRows: 400), maxRows: 100)?;
+    return Ok($products);
+});
+
+($rows, $problem) = match ($sheet) {
+    Ok($products) => ($products, ''),
+    Err(ReadTransactionFailure::Busy) => ([], "Bin database is busy\n"),
+    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "Sheet exceeds 100 products or 400 total barcodes\n",
+        false => "Could not read barcode sheet\n",
+    }),
+    Err($error) => ([], "Could not read barcode sheet\n"),
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+foreach ($rows as $row) {
+    $codes = match ($row->barcodes->isEmpty()) {
+        true => 'No barcode',
+        false => $row->barcodes->map(fn ($barcode) => $barcode->code)->join(', '),
+    };
+    echo "{$row->sku}: {$codes}\n";
+}
