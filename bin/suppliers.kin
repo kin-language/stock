@@ -1,0 +1,49 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+
+enum ProductRelation {
+    #[BelongsToMany('offers.sku', 'offers.supplier_id')]
+    case Suppliers;
+}
+
+#[Row] #[Record] final class Supplier {
+    public String $name;
+    public String $country;
+}
+
+#[Row] #[Record] final class ProductSources {
+    public String $sku;
+    public List<Supplier> $suppliers;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$report = Sqlite::readTransaction<List<ProductSources>, String>('sourcing', fn ($tx) {
+    $products = $tx->all<ProductSources>(Query::table('products')->orderBy('sku')
+        ->with(suppliers: ProductRelation::Suppliers, maxRows: 400), maxRows: 100)?;
+    return Ok($products);
+});
+
+($products, $problem) = match ($report) {
+    Ok($rows) => ($rows, ''),
+    Err(ReadTransactionFailure::Busy) => ([], "Supplier database is busy\n"),
+    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "Catalog exceeds 100 products or 400 offers\n",
+        false => "Could not read supplier catalog\n",
+    }),
+    Err($error) => ([], "Could not read supplier catalog\n"),
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+foreach ($products as $product) {
+    $sources = match ($product->suppliers->isEmpty()) {
+        true => 'No supplier',
+        false => $product->suppliers->map(fn ($supplier) => "{$supplier->name} ({$supplier->country})")->join(', '),
+    };
+    echo "{$product->sku}: {$sources}\n";
+}

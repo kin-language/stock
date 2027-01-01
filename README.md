@@ -582,6 +582,46 @@ List 3: Basel | Standard pick | Units: 2
 
 All `pick-counts` modes need only live-read access. `kin permissions` shows the default counts under `relationshipCounts` and the other modes under `relationshipAggregates`. For `--priority`, it also shows `having` and `orderBy`. Each mode accepts up to 100 matching lists with no 256-line limit. A 101st nonempty list fails the priority report before it prints anything.
 
+### Find suppliers for each SKU
+
+[suppliers](bin/suppliers.kin) reads a separate [sourcing database](database/migrations/sourcing/0001_create_supplier_catalog.kin). `#[BelongsToMany('offers.sku', 'offers.supplier_id')]` links each product to its suppliers through `offers`. A supplier can serve multiple products, but each SKU and supplier pair has just one offer. Pick lines can repeat a SKU on the same list, so this uniqueness rule belongs only in sourcing.
+
+```sh
+kin permissions bin/suppliers.kin
+kin build bin/suppliers.kin
+python3 - <<'PY'
+import sqlite3, subprocess, tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / 'catalog.db'
+    path.touch(mode=0o600)
+    db = sqlite3.connect(path)
+    db.execute('PRAGMA journal_mode=WAL')
+    db.close()
+    subprocess.run(['kin', 'migrate', 'apply', 'sourcing', f'--allow-sqlite-migrate=sourcing={path}'], check=True)
+    db = sqlite3.connect(path)
+    db.executescript("""
+        PRAGMA foreign_keys=ON;
+        INSERT INTO products VALUES ('Tea'), ('Coffee'), ('Mint');
+        INSERT INTO suppliers VALUES (20, 'Alpine', 'CH'), (3, 'Riva', 'IT');
+        INSERT INTO offers (sku, supplier_id, min_units) VALUES
+            ('Coffee', 20, 12), ('Tea', 20, 4), ('Coffee', 3, 6);
+    """)
+    db.close()
+    subprocess.run(['./build/suppliers', f'--allow-sqlite-live-read=sourcing={path}',
+                    '--allow-sqlite-read-scope=sourcing'], check=True)
+PY
+```
+
+```text
+Coffee: Riva (IT), Alpine (CH)
+Mint: No supplier
+Tea: Alpine (CH)
+```
+
+The report reads products and their suppliers in one snapshot. Suppliers appear in ID order, so Riva (3) comes before Alpine (20). The limit is 100 products and 400 offers. Alpine counts twice because it supplies two SKUs. The report lists all sources regardless of country or minimum order. `min_units` belongs to each offer, so a six-unit order meets Alpine’s minimum for Tea but not for Coffee.
+
 ## Import bin assignments
 
 [import-bins](bin/import-bins.kin) reads a JSON array from stdin for one warehouse. Each row needs a string `sku` and a string or `null` `label`. `trimAscii()` strips surrounding ASCII whitespace from the warehouse, SKU and label without changing case. Blank names and labels fail validation. Use `null` for an unassigned bin.

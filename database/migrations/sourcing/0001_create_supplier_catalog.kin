@@ -1,0 +1,19 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('products', [
+        Schema::stringId('sku', maxBytes: 64),
+    ]),
+    Schema::create('suppliers', [
+        Schema::id('id'),
+        Schema::text('name'),
+        Schema::text('country'),
+    ]),
+    Schema::create('offers', [
+        Schema::foreignStringId('sku', 'products', 'sku'),
+        Schema::foreignId('supplier_id', 'suppliers', 'id'),
+        Schema::integer('min_units', min: 1, max: 9999),
+    ]),
+    Schema::unique('offers', 'one_offer_per_supplier', ['sku', 'supplier_id']),
+    Schema::index('offers', 'offers_by_supplier', ['supplier_id']),
+];
