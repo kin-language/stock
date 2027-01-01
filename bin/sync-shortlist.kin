@@ -12,16 +12,32 @@ use Kin\IO\Stderr;
 $args = Args::all();
 $sku = $args[0] ?? '';
 $add = $args->count() == 3 && ($args[2] ?? '') == '--add';
+$toggle = $args->count() == 4 && ($args[2] ?? '') == '--toggle';
 List<Int> $targets = match (Json::decode<List<Int>>($args[1] ?? '')) {
     Ok($ids) => $ids,
     Err($error) => [],
 };
-if (($args->count() != 2 && !$add) || $sku->isEmpty() || $sku->byteLength() > 64 || $targets->isEmpty() || $targets->count() > 128) {
-    Stderr::write("Usage: sync-shortlist -- SKU '[20,3]' [--add] (1 to 128 distinct supplier IDs; replaces the shortlist unless --add is given)\n");
+if (($args->count() != 2 && !$add && !$toggle) || $sku->isEmpty() || $sku->byteLength() > 64 || $targets->isEmpty() || $targets->count() > 128) {
+    Stderr::write("Usage: sync-shortlist -- SKU '[20,3]' [--add | --toggle EXPECTED_ATTACHED] (1 to 128 distinct supplier IDs; replaces the shortlist by default)\n");
     return ExitStatus::Usage;
+}
+List<Int> $expected = [];
+if ($toggle) {
+    ?List<Int> $decoded = match (Json::decode<List<Int>>($args[3] ?? '')) {
+        Ok($ids) => $ids,
+        Err($error) => null,
+    };
+    if ($decoded == null) {
+        Stderr::write("Expected a JSON array of already attached supplier IDs, or [] for none\n");
+        return ExitStatus::Usage;
+    }
+    $expected = $decoded;
 }
 
 $result = Sqlite::transaction<SyncResult, String>('sourcing', fn ($tx) {
+    if ($toggle) {
+        return $tx->toggle(ProductRelation::Shortlist, parent: $sku, targets: $targets, expectedAttached: $expected);
+    }
     if ($add) {
         return $tx->syncWithoutDetaching(ProductRelation::Shortlist, parent: $sku, targets: $targets);
     }
@@ -35,7 +51,10 @@ $result = Sqlite::transaction<SyncResult, String>('sourcing', fn ($tx) {
         false => "Could not read existing shortlist\n",
     }),
     Err(TransactionFailure::Database($reason)) => (false, match ($reason) {
-        SqliteWriteFailure::Constraint => "Use an existing SKU and distinct existing supplier IDs\n",
+        SqliteWriteFailure::Constraint => match ($toggle) {
+            true => "Invalid or stale selection: check supplier IDs and current shortlist membership\n",
+            false => "Use an existing SKU and distinct existing supplier IDs\n",
+        },
         SqliteWriteFailure::Busy => "Supplier database is busy\n",
         SqliteWriteFailure::CommitUnknown => "Check the shortlist before retrying: commit outcome unknown\n",
         SqliteWriteFailure::TooManyChanges => "Shortlist exceeded 256 changes\n",

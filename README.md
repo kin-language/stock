@@ -608,7 +608,7 @@ with tempfile.TemporaryDirectory() as directory:
     db.executescript("""
         PRAGMA foreign_keys=ON;
         INSERT INTO products VALUES ('Tea'), ('Coffee'), ('Mint');
-        INSERT INTO suppliers VALUES (20, 'Alpine', 'CH'), (3, 'Riva', 'IT');
+        INSERT INTO suppliers VALUES (20, 'Alpine', 'CH'), (3, 'Riva', 'IT'), (7, 'Berg', 'CH');
         INSERT INTO offers (sku, supplier_id, min_units) VALUES
             ('Coffee', 20, 12), ('Tea', 20, 4), ('Coffee', 3, 6);
     """)
@@ -636,6 +636,7 @@ with tempfile.TemporaryDirectory() as directory:
         subprocess.run([*shortlist, ids], check=True)
     subprocess.run([*shortlist, '[3]', '--add'], check=True)
     subprocess.run([*shortlist, '[3]', '--add'], check=True)
+    subprocess.run([*shortlist, '[3,7]', '--toggle', '[3]'], check=True)
 PY
 ```
 
@@ -707,7 +708,7 @@ Offers matched: 0
 
 ### Choose suppliers to ask for quotes
 
-[sync-shortlist](bin/sync-shortlist.kin) takes a JSON array of 1 to 128 distinct supplier IDs. By default it replaces one SKU’s **complete shortlist**, removing omitted suppliers. Use **`--add` to keep omitted suppliers**. The example shortlists Alpine and Riva for Coffee, repeats the same set in reverse order, then keeps only Alpine. The last two calls add Riva back without removing Alpine and repeat that addition:
+[sync-shortlist](bin/sync-shortlist.kin) takes a JSON array of 1 to 128 distinct supplier IDs. By default it replaces one SKU’s **complete shortlist**, removing omitted suppliers. Use `--add` to keep omitted suppliers. The example shortlists Alpine and Riva for Coffee, repeats the same set in reverse order, then keeps only Alpine. It adds Riva back twice, then swaps Riva for Berg while keeping Alpine:
 
 ```text
 Shortlist: 2 added, 0 removed
@@ -715,11 +716,14 @@ Shortlist: 0 added, 0 removed
 Shortlist: 0 added, 1 removed
 Shortlist: 1 added, 0 removed
 Shortlist: 0 added, 0 removed
+Shortlist: 1 added, 1 removed
 ```
+
+`Coffee '[3,7]' --toggle '[3]'` tells Kin that only Riva (3) was selected among those two suppliers. `toggle()` removes Riva and adds Berg (7) only if that still holds. Replaying the same command now fails without changing the shortlist. Pass the distinct subset you saw attached, or `[]` if none were attached. After an uncertain outcome, check the stored shortlist before deciding what to do next.
 
 `syncWithoutDetaching()` checks only the requested IDs, so `--add` works even when the shortlist already exceeds 128 entries. Full replacement with `sync()` requires at most 128 existing entries and can remove 128 and add 128 in one transaction.
 
-Both modes need the `sourcing` write and transaction-read grants. They write only to [quote_shortlists](database/migrations/sourcing/0002_create_quote_shortlists.kin), send no requests and leave offers and their minimums intact. An empty list, duplicate ID, missing supplier or oversized input leaves the previous shortlist unchanged.
+All three modes need the `sourcing` write and transaction-read grants. They write only to [quote_shortlists](database/migrations/sourcing/0002_create_quote_shortlists.kin), send no requests and leave offers and their minimums intact. An empty target list, duplicate ID, missing supplier or oversized input leaves the previous shortlist unchanged.
 
 ## Import bin assignments
 
