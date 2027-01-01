@@ -40,7 +40,21 @@ An optional `reference` (`Option<String>`) can contain up to 64 Unicode code poi
 printf '%s' '{"reference":"PO-17","lines":[{"sku":"Coffee","units":2},{"sku":"Mint","units":3,"bin":null},{"sku":"Tea","units":1,"bin":"B-4"}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
 ```
 
-`#[Count]` accepts 1–85 lines. Each needs a nonblank SKU of at most 64 Unicode code points and an integer `units` from 1 to 9,999. `#[MaxBytes(1048576)]` allows 1 MiB for `supplier`, including its delimiters. The entire input has a separate limit of 1 MiB plus 128 KiB. A failed check writes no snapshot. For example, zero units on the first line fails at `/lines/0/units`.
+`#[Count]` accepts 1–85 lines. Each needs a nonblank SKU of at most 64 Unicode code points and an integer `units` from 1 to 9,999. `#[MaxBytes(1048576)]` allows 1 MiB for `supplier`, including its delimiters. The entire input has a separate limit of 1 MiB plus 128 KiB.
+
+`Json::validate<Receipt>()` reports multiple field errors on stderr using zero-based line indexes. This command exits with status 1 and writes no snapshot:
+
+```sh
+printf '%s' '{"lines":[{"sku":"Coffee","units":0},{"bin":false,"units":3}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
+```
+
+```text
+/lines/0/units: Json::Range
+Invalid receipt JSON: wrong type at /lines/1/bin
+Missing field at /lines/1/sku
+```
+
+More than 16 JSON issues produce a single limit error. Malformed JSON, a duplicate key or an unexpected field also replaces earlier diagnostics. After JSON validation succeeds, Stock checks every SKU for blank text.
 
 ## Print the shift handover
 

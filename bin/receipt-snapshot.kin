@@ -29,12 +29,20 @@ if ($input == null) {
     Stderr::write("Expected UTF-8 input of at most 1179648 bytes\n");
     return ExitStatus::Failure;
 }
-(?Receipt, String) $checked = match (Json::decode<Receipt>($input)) {
+(?Receipt, String) $checked = match (Json::validate<Receipt>($input)) {
     Ok($value) => ($value, ''),
-    Err(JsonFailure::Validation($path, $reason)) => (null, "{$path}: {$reason}"),
-    Err(JsonFailure::DuplicateKey($path)) => (null, "Duplicate key at {$path}"),
-    Err(JsonFailure::WrongType($path)) => (null, "Invalid receipt JSON: wrong type at {$path}"),
-    Err($error) => (null, 'Invalid receipt JSON'),
+    Err($errors) => (null, $errors->map(fn ($error) => match ($error) {
+        JsonFailure::Validation($path, $reason) => "{$path}: {$reason}",
+        JsonFailure::DuplicateKey($path) => "Duplicate key at {$path}",
+        JsonFailure::WrongType($path) => "Invalid receipt JSON: wrong type at {$path}",
+        JsonFailure::MissingField($path) => "Missing field at {$path}",
+        JsonFailure::NumberRange($path) => "Number out of range at {$path}",
+        JsonFailure::UnknownEnum($path) => "Unknown choice at {$path}",
+        JsonFailure::InvalidDecimal($path) => "Invalid decimal at {$path}",
+        JsonFailure::UnknownField($path) => 'Invalid receipt JSON: unexpected field',
+        JsonFailure::Syntax($at) => 'Invalid receipt JSON',
+        JsonFailure::ResourceLimit => 'Receipt JSON exceeds validation limits',
+    })->join("\n")),
 };
 ($receipt, $problem) = $checked;
 if ($receipt == null) {
@@ -42,13 +50,15 @@ if ($receipt == null) {
     return ExitStatus::Failure;
 }
 $total = 0;
-foreach ($receipt->lines as $line) {
+$blank = false;
+foreach ($receipt->lines as $index => $line) {
     if ($line->sku->trimAscii()->isEmpty()) {
-        Stderr::write("Expected a nonblank SKU\n");
-        return ExitStatus::Failure;
+        Stderr::write("/lines/{$index}/sku: expected a nonblank SKU\n");
+        $blank = true;
     }
     $total = $total + $line->units;
 }
+if ($blank) { return ExitStatus::Failure; }
 ?String $snapshot = match (Json::encode(new ReceiptSnapshot($total, $receipt))) {
     Ok($json) => $json,
     Err($error) => null,
