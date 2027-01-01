@@ -11,9 +11,14 @@ enum ProductRelation {
     case Suppliers;
 }
 
+#[Row] #[Record] final class Offer {
+    public Int $min_units;
+}
+
 #[Row] #[Record] final class Supplier {
     public String $name;
     public String $country;
+    #[Pivot] public Offer $offer;
 }
 
 #[Row] #[Record] final class ProductSources {
@@ -93,7 +98,7 @@ $report = Sqlite::readTransaction<List<String>, String>('sourcing', fn ($tx) {
     return Ok($products->map(fn ($product) {
         $sources = match ($product->suppliers->isEmpty()) {
             true => match ($swiss) { true => 'No matching supplier', false => 'No supplier' },
-            false => $product->suppliers->map(fn ($supplier) => "{$supplier->name} ({$supplier->country})")->join(', '),
+            false => $product->suppliers->map(fn ($supplier) => "{$supplier->name} ({$supplier->country}, min {$supplier->offer->min_units})")->join(', '),
         };
         return "{$product->sku}: {$sources}";
     }));

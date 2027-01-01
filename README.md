@@ -619,20 +619,20 @@ with tempfile.TemporaryDirectory() as directory:
 PY
 ```
 
-The first command lists all suppliers in ID order, so Riva (3) comes before Alpine (20):
+The first command lists all suppliers in ID order, so Riva (3) comes before Alpine (20). `#[Pivot] public Offer $offer;` attaches the minimum order to each SKU and supplier pair. The same supplier, Alpine, requires 12 units for Coffee and only 4 for Tea:
 
 ```text
-Coffee: Riva (IT), Alpine (CH)
+Coffee: Riva (IT, min 6), Alpine (CH, min 12)
 Mint: No supplier
-Tea: Alpine (CH)
+Tea: Alpine (CH, min 4)
 ```
 
-The second command looks for Swiss suppliers for an order of six units per SKU. `where('country', 'CH')` checks the supplier. `wherePivot('min_units', '<=', $units)` checks each offer. Riva meets the quantity but is in Italy. Alpine requires 12 units for Coffee and only 4 for Tea:
+The second command looks for Swiss suppliers for an order of six units per SKU. `where('country', 'CH')` checks the supplier. `wherePivot('min_units', '<=', $units)` checks each offer. Riva meets the quantity but is in Italy:
 
 ```text
 Coffee: No matching supplier
 Mint: No matching supplier
-Tea: Alpine (CH)
+Tea: Alpine (CH, min 4)
 ```
 
 Pass a positive integer after `--swiss`. At `12`, Alpine also qualifies for Coffee. Matching suppliers appear in order of minimum quantity, then name, then ID. Both modes keep every product and read one snapshot. The limits are 100 products and 400 matching offers. A supplier that qualifies for two SKUs counts twice.
@@ -649,7 +649,7 @@ Each group accepts up to 100 SKUs and prints `None` when empty. Multiple qualify
 The fourth command, `--swiss-matches 6`, uses `withWhereHas()` to select only SKUs with a qualifying offer and load just their qualifying suppliers:
 
 ```text
-Tea: Alpine (CH)
+Tea: Alpine (CH, min 4)
 ```
 
 The limits apply to 100 matching products and 400 matching offers. If no products qualify, the command prints nothing. A SKU with only missing suppliers drops out. If a SKU qualifies through another offer, a missing supplier on any offer within the quantity limit fails the entire report before it prints any rows.
