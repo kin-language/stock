@@ -11,16 +11,20 @@ use Kin\IO\Stderr;
 #[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $sku = $args[0] ?? '';
+$add = $args->count() == 3 && ($args[2] ?? '') == '--add';
 List<Int> $targets = match (Json::decode<List<Int>>($args[1] ?? '')) {
     Ok($ids) => $ids,
     Err($error) => [],
 };
-if ($args->count() != 2 || $sku->isEmpty() || $sku->byteLength() > 64 || $targets->isEmpty() || $targets->count() > 128) {
-    Stderr::write("Usage: sync-shortlist -- SKU '[20,3]' (complete list of 1 to 128 distinct supplier IDs)\n");
+if (($args->count() != 2 && !$add) || $sku->isEmpty() || $sku->byteLength() > 64 || $targets->isEmpty() || $targets->count() > 128) {
+    Stderr::write("Usage: sync-shortlist -- SKU '[20,3]' [--add] (1 to 128 distinct supplier IDs; replaces the shortlist unless --add is given)\n");
     return ExitStatus::Usage;
 }
 
 $result = Sqlite::transaction<SyncResult, String>('sourcing', fn ($tx) {
+    if ($add) {
+        return $tx->syncWithoutDetaching(ProductRelation::Shortlist, parent: $sku, targets: $targets);
+    }
     return $tx->sync(ProductRelation::Shortlist, parent: $sku, targets: $targets, maxCurrent: 128);
 }, maxChanges: 256);
 

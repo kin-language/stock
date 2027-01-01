@@ -634,6 +634,8 @@ with tempfile.TemporaryDirectory() as directory:
                  '--allow-sqlite-transaction-read=sourcing', '--', 'Coffee']
     for ids in ['[20,3]', '[3,20]', '[20]']:
         subprocess.run([*shortlist, ids], check=True)
+    subprocess.run([*shortlist, '[3]', '--add'], check=True)
+    subprocess.run([*shortlist, '[3]', '--add'], check=True)
 PY
 ```
 
@@ -705,15 +707,19 @@ Offers matched: 0
 
 ### Choose suppliers to ask for quotes
 
-[sync-shortlist](bin/sync-shortlist.kin) replaces one SKU’s **complete shortlist**. Pass a JSON array of 1 to 128 distinct supplier IDs. Omitted suppliers leave the shortlist, so never pass just one page of results. The example shortlists Alpine and Riva for Coffee, repeats the same set in reverse order, then keeps only Alpine:
+[sync-shortlist](bin/sync-shortlist.kin) takes a JSON array of 1 to 128 distinct supplier IDs. By default it replaces one SKU’s **complete shortlist**, removing omitted suppliers. Use **`--add` to keep omitted suppliers**. The example shortlists Alpine and Riva for Coffee, repeats the same set in reverse order, then keeps only Alpine. The last two calls add Riva back without removing Alpine and repeat that addition:
 
 ```text
 Shortlist: 2 added, 0 removed
 Shortlist: 0 added, 0 removed
 Shortlist: 0 added, 1 removed
+Shortlist: 1 added, 0 removed
+Shortlist: 0 added, 0 removed
 ```
 
-The command writes only to [quote_shortlists](database/migrations/sourcing/0002_create_quote_shortlists.kin). It sends no requests and leaves both Coffee offers and their minimums intact. `sync()` needs the `sourcing` write and transaction-read grants. It checks up to 128 existing entries and can remove 128 and add 128 in one transaction. An empty list, duplicate ID, missing supplier or oversized set leaves the previous shortlist unchanged.
+`syncWithoutDetaching()` checks only the requested IDs, so `--add` works even when the shortlist already exceeds 128 entries. Full replacement with `sync()` requires at most 128 existing entries and can remove 128 and add 128 in one transaction.
+
+Both modes need the `sourcing` write and transaction-read grants. They write only to [quote_shortlists](database/migrations/sourcing/0002_create_quote_shortlists.kin), send no requests and leave offers and their minimums intact. An empty list, duplicate ID, missing supplier or oversized input leaves the previous shortlist unchanged.
 
 ## Import bin assignments
 
