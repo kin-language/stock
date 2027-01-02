@@ -801,7 +801,7 @@ Tea: Alpine (CH, min 4)
 
 [import-bins](bin/import-bins.kin) reads a JSON array from stdin for one warehouse. Each row needs a string `sku` and a string or `null` `label`. `trimAscii()` strips surrounding ASCII whitespace from the warehouse, SKU and label without changing case. Blank names and labels fail validation. Use `null` for an unassigned bin.
 
-`Json::validateEach<BinInput>()` checks each row’s fields before running its blank-value checks. A single batch can report both kinds of error in input order. `/2` means the third row and `/1/sku` means the second row’s SKU. If any row fails, neither mode writes any rows.
+`Json::validateEach<BinInput>()` checks each row’s fields before running its blank-value checks. A single batch can report both kinds of error in input order. `JsonIssue::fromJson()` maps blank values to `/sku` or `/label` and keeps the zero-based row index. For example, `/2/label` identifies the third row’s label without exposing the validator name. If any row fails, neither mode writes any rows.
 
 The command accepts up to 65,536 bytes and 85 rows. Each row binds three columns, so 85 rows use 255 of Kin’s 256 bindings. Both modes use one statement with `maxChanges: 85`. An empty array imports zero rows.
 
@@ -823,8 +823,8 @@ with tempfile.TemporaryDirectory() as directory:
     rejected = subprocess.run(cmd, input=invalid, text=True, capture_output=True)
     assert rejected.returncode == 1 and not rejected.stdout
     assert rejected.stderr.splitlines() == [
-        '/0: BinInputError::BlankSku', 'Wrong type at /1/sku',
-        'Missing field at /1/label', '/2: BinInputError::BlankLabel']
+        '/0/sku: must not be blank', 'Wrong type at /1/sku',
+        'Missing field at /1/label', '/2/label: must not be blank']
     subprocess.run(cmd, input='[{"sku":" Tea ","label":" A-4 "},{"sku":"Oats","label":null}]',
                    text=True, check=True)
     batch = '[{"sku":"Ginger","label":"C-2"},{"sku":" Coffee ","label":"X"}]'

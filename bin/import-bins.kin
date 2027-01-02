@@ -3,6 +3,7 @@ use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteWriteFailure;
+use Kin\Http\JsonIssue;
 use Kin\IO\Stderr;
 use Kin\IO\Stdin;
 
@@ -46,7 +47,10 @@ if ($input == null) {
 (?List<BinInput>, String) $checked = match (Json::validateEach<BinInput>($input)) {
     Ok($items) => ($items, ''),
     Err($errors) => (null, $errors->map(fn ($error) => match ($error) {
-        JsonFailure::Validation($path, $reason) => "{$path}: {$reason}",
+        JsonFailure::Validation($path, $reason) => (JsonIssue::fromJson(
+            $error, paths: ['/sku', '/label'], rows: true,
+            fields: ['BinInputError::BlankSku' => 'sku', 'BinInputError::BlankLabel' => 'label']
+        )->path ?? 'Bin assignment') . ': must not be blank',
         JsonFailure::MissingField($path) => "Missing field at {$path}",
         JsonFailure::WrongType($path) => match ($path->isEmpty()) {
             true => 'Expected a JSON array of bin assignments',
