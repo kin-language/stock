@@ -814,7 +814,9 @@ Tea: Alpine (CH, min 4)
 
 ## Import bin assignments
 
-[import-bins](bin/import-bins.kin) reads a JSON array from stdin for one warehouse. Each row needs a string `sku` and a string or `null` `label`. `trimAscii()` strips surrounding ASCII whitespace from the warehouse, SKU and label without changing case. Blank names and labels fail validation. Use `null` for an unassigned bin.
+[import-bins](bin/import-bins.kin) reads a JSON array from stdin for one warehouse. Each row needs a string `sku` and a string or `null` `label`. `#[TrimAscii]` strips surrounding ASCII whitespace from both strings before validation. The command trims the warehouse argument separately. Blank strings fail validation. Use `null` for an unassigned bin.
+
+`#[MaxCodePoints(65536)]` checks the trimmed strings without narrowing the existing 65,536-byte limit on the whole document. Padding still counts toward that byte limit. Trimming is specific to bin imports: receipt snapshots preserve padded SKUs exactly.
 
 `Json::validateEach<BinInput>()` checks each row’s fields before running its blank-value checks. A single batch can report both kinds of error in input order. `JsonIssue::fromJson()` maps blank values to `/sku` or `/label` and keeps the zero-based row index. For example, `/2/label` identifies the third row’s label without exposing the validator name. If any row fails, neither mode writes any rows.
 

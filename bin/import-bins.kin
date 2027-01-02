@@ -10,13 +10,14 @@ use Kin\IO\Stdin;
 enum BinInputError { case BlankSku; case BlankLabel; }
 
 #[Json] #[Record] final class BinInput {
-    public String $sku;
-    public ?String $label;
+    // The whole JSON input already fits in 65,536 bytes.
+    #[TrimAscii] #[MaxCodePoints(65536)] public String $sku;
+    #[TrimAscii] #[MaxCodePoints(65536)] public ?String $label;
 
     #[Validate]
     private static function check(String $sku, ?String $label): ?BinInputError {
-        if ($sku->trimAscii()->isEmpty()) { return BinInputError::BlankSku; }
-        if ($label != null && $label->trimAscii()->isEmpty()) { return BinInputError::BlankLabel; }
+        if ($sku->isEmpty()) { return BinInputError::BlankSku; }
+        if ($label != null && $label->isEmpty()) { return BinInputError::BlankLabel; }
         return null;
     }
 }
@@ -75,9 +76,7 @@ if ($assignments->count() > 85) {
     Stderr::write("Import accepts at most 85 bin assignments\n");
     return ExitStatus::Failure;
 }
-$batch = $assignments->map(fn ($item) => new BinAssignment(
-    $warehouse, $item->sku->trimAscii(), $item->label?->trimAscii()
-));
+$batch = $assignments->map(fn ($item) => new BinAssignment($warehouse, $item->sku, $item->label));
 if ($upsert) {
     $duplicate = match ($batch->keyBy(fn ($row) => $row->sku)) {
         Ok($index) => false,
