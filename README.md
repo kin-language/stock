@@ -513,6 +513,9 @@ kin build bin/barcode-sheet.kin
     # Cocoa: Cocoa powder
     # Coffee: House blend
     # Mint: Peppermint tea
+    ./build/catalog "$live" -- --warehouse Zürich Cocoa          # Cocoa: Cocoa powder
+    ./build/catalog "$live" -- --warehouse Zürich 'House blend'  # Coffee: House blend
+    ./build/catalog "$live" -- --warehouse Basel 'Cocoa powder'  # No match
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --from 42
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --matching-from 42
@@ -528,6 +531,8 @@ Only the fixture creates products. The scanner and catalog need live-read access
 `--backward` starts with `before: null` and follows `previous`. Each page stays in ascending order. For example, `name --backward` prints `Coffee-Decaf` and `Mint`, then `Cocoa` and `Coffee`, then `Tea`. Each page is a fresh live read, so concurrent edits can change later results.
 
 `--warehouse Zürich` lists catalog products with a bin record in Zürich, even when the label is null. Bins can exist before their products, so `bins.sku` has no foreign key. `lookup('products', 'bins.sku', 'products.sku')` uses the leading column of the `bins_sku_warehouse` index and the product primary key. An imported `coffee` won't match `Coffee`. This single live read returns up to 1,000 matches in SKU order and fails without partial output if there are more.
+
+Add an exact SKU or product name after the warehouse to narrow the list. `whereAnyOf` groups `bins.sku` and `products.name` under the same warehouse filter. Searching Zürich for `House blend` returns Coffee once: the Basel bin is outside the warehouse and Coffee-Decaf has no bin in Zürich. `kin permissions` shows both alternatives under `predicateGroups`.
 
 ### Print one line per product
 

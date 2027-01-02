@@ -10,12 +10,26 @@ use App\Stock\Product;
 $args = Args::all();
 $order = $args[0] ?? '';
 $second = $args[1] ?? '';
-if ($order == '--warehouse' && $args->count() == 2 && !$second->isEmpty()) {
-    ?List<Product> $matches = match (Sqlite::liveAll<Product>('warehouse', Query::table('bins')
-        ->lookup('products', 'bins.sku', 'products.sku')
-        ->where('bins.warehouse', $second)
-        ->orderBy('bins.sku')
-        ->select(sku: 'products.sku', name: 'products.name'), maxRows: 1000)) {
+$term = $args[2] ?? '';
+$search = $args->count() == 3 && !$term->isEmpty();
+if ($order == '--warehouse' && ($args->count() == 2 || $search) && !$second->isEmpty()) {
+    $result = match ($search) {
+        true => Sqlite::liveAll<Product>('warehouse', Query::table('bins')
+            ->lookup('products', 'bins.sku', 'products.sku')
+            ->where('bins.warehouse', $second)
+            ->whereAnyOf([
+                Query::where('bins.sku', $term),
+                Query::where('products.name', $term),
+            ])
+            ->orderBy('bins.sku')
+            ->select(sku: 'products.sku', name: 'products.name'), maxRows: 1000),
+        false => Sqlite::liveAll<Product>('warehouse', Query::table('bins')
+            ->lookup('products', 'bins.sku', 'products.sku')
+            ->where('bins.warehouse', $second)
+            ->orderBy('bins.sku')
+            ->select(sku: 'products.sku', name: 'products.name'), maxRows: 1000),
+    };
+    ?List<Product> $matches = match ($result) {
         Ok($rows) => $rows,
         Err($error) => null,
     };
@@ -30,7 +44,7 @@ if ($order == '--warehouse' && $args->count() == 2 && !$second->isEmpty()) {
 }
 $backward = $args->count() == 2 && $second == '--backward';
 if (($order != 'sku' && $order != 'name') || ($args->count() != 1 && !$backward)) {
-    Stderr::write("Usage: catalog -- sku|name [--backward] or --warehouse NAME\n");
+    Stderr::write("Usage: catalog -- sku|name [--backward] or --warehouse NAME [SKU_OR_NAME]\n");
     return ExitStatus::Usage;
 }
 
