@@ -874,6 +874,14 @@ print(json.dumps([form, *rows], indent=2))'
 
 In `BinForm`, `bins[*]` shows the row count and `distinctBy: sku`. Follow its `record` to `BinLine` for `TrimAscii` and the limits of 64 code points per SKU and 128 per label. Replace `*` with a numeric index when submitting a field, for example `bins[0][sku]`.
 
+To find where the command validates `BinForm`, list the calls Kin checked:
+
+```sh
+kin inputs --no-dev --sites bin/assign-bins.kin | python3 -m json.tool
+```
+
+The `fields` entry points to `validate<BinForm>()` in `bin/assign-bins.kin`. Its line and column start at 1. The `json` entry points to `Json::decode` in `src/Stock/helpers.kin`. Kin checks that shared helper even though this form command never calls it.
+
 This example submits `Coffee` twice with different labels. `ValidationErrors::collect()` returns the validated form or a typed failure. The command prints both field paths and their `not_distinct` codes without echoing submitted values. Nothing changes until the second SKU is corrected to `coffee`. The command then updates one row and inserts another in a single upsert.
 
 ```sh
