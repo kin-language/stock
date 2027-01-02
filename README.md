@@ -533,17 +533,19 @@ Only the fixture creates products. The scanner and catalog need live-read access
 
 `--batch` accepts a JSON array of 1 to 32 scans. `Json::decode<List<String>>` checks the array length (`minCount: 1, maxCount: 32`) before checking each decoded barcode (`maxBytes: 32`). The scanner also rejects empty strings before any lookup. `Json::encode` checks each returned SKU against the catalog’s 64-byte limit. The output preserves scan order and repeats. Each lookup reads the latest committed data independently. If any scan fails, the command prints no partial array.
 
-[catalog](bin/catalog.kin) reads two products per page. In `sku` order, `Sqlite::livePage` returns a `StringPage<Product>` for forward reads. Its `next` is the last SKU to pass as `after`, or `null` when finished. In `name` order, a `StringIdCursor<String>` carries both name and SKU so two products called `House blend` can straddle a page boundary without skipping either one.
+[catalog](bin/catalog.kin) reads two products per page in `sku`, `name` and `barcoded` modes. In `sku` order, `Sqlite::livePage` returns a `StringPage<Product>` for forward reads. Its `next` is the last SKU to pass as `after`, or `null` when finished. In `name` order, a `StringIdCursor<String>` carries both name and SKU so two products called `House blend` can straddle a page boundary without skipping either one.
 
 `--backward` starts with `before: null` and follows `previous`. Each page stays in ascending order. For example, `name --backward` prints `Coffee-Decaf` and `Mint`, then `Cocoa` and `Coffee`, then `Tea`. Each page is a fresh live read, so concurrent edits can change later results.
 
 `barcoded` lists only products with at least one barcode. It joins `barcodes` to `products` through the SKU foreign key and selects distinct product SKUs and names. Coffee’s two codes (`00042` and `00043`) take one slot, leaving room for Mint on the first page. The cursor uses `products.sku`, so adding more codes for Coffee never pushes Coffee onto another page. Use the barcode sheet below to see the codes themselves.
 
-`--warehouse Zürich` lists catalog products with a bin record in Zürich, even when the label is null. Bins can exist before their products, so `bins.sku` has no foreign key. `lookup('products', 'bins.sku', 'products.sku')` uses the leading column of the `bins_sku_warehouse` index and the product primary key. An imported `coffee` won't match `Coffee`. This single live read returns up to 1,000 matches in SKU order and fails without partial output if there are more.
+`--warehouse Zürich` lists catalog products with a bin record in Zürich, even when the label is null. Bins can exist before their products, so `bins.sku` has no foreign key. `lookup('products', 'bins.sku', 'products.sku')` uses the leading column of the `bins_sku_warehouse` index and the product primary key. Bins without an exact catalog match drop out. An imported `coffee` won't match `Coffee`.
 
 Add an exact SKU or product name after the warehouse to narrow the list. `whereAnyOf` groups `bins.sku` and `products.name` under the same warehouse filter. Searching Zürich for `House blend` returns Coffee once: the Basel bin is outside the warehouse and Coffee-Decaf has no bin in Zürich. `kin permissions` shows both alternatives under `predicateGroups`.
 
-Use `--warehouses` with a JSON array of up to 32 nonempty names to search several warehouses together. `whereIn` selects their bins; `[]` matches nothing. `distinct()` compares the projected SKU and name, so Coffee appears once even though both warehouses stock it. If Basel adds Coffee-Decaf, the same `House blend` search returns both SKUs. The 1,000-row limit applies after SQLite removes duplicates.
+Use `--warehouses` with a JSON array of up to 32 nonempty names to search several warehouses together. `whereIn` selects their bins; `[]` matches nothing. `distinct()` compares the projected SKU and name, so Coffee appears once even though both warehouses stock it. If Basel adds Coffee-Decaf, the same `House blend` search returns both SKUs.
+
+Both warehouse modes read 100 distinct products per page and resume after the last `products.sku` until the catalog ends. Each page is a fresh live read. If a later page fails, the command exits with status 1 and leaves earlier pages in the output.
 
 ### Print one line per product
 
