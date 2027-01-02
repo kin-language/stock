@@ -55,8 +55,8 @@ if (($order == '--warehouse' || $order == '--warehouses') && ($args->count() == 
     return ExitStatus::Success;
 }
 $backward = $args->count() == 2 && $second == '--backward';
-if (($order != 'sku' && $order != 'name') || ($args->count() != 1 && !$backward)) {
-    Stderr::write("Usage: catalog -- sku|name [--backward] or --warehouse NAME [SKU_OR_NAME] or --warehouses JSON [SKU_OR_NAME]\n");
+if (($order != 'sku' && $order != 'name' && $order != 'barcoded') || ($args->count() != 1 && !$backward)) {
+    Stderr::write("Usage: catalog -- sku|name|barcoded [--backward] or --warehouse NAME [SKU_OR_NAME] or --warehouses JSON [SKU_OR_NAME]\n");
     return ExitStatus::Usage;
 }
 
@@ -73,6 +73,24 @@ while (true) {
             },
             false => match (Sqlite::livePage<Product>('warehouse', Query::table('products')->orderBy('sku'),
                 size: 2, after: $sku)) {
+                Ok($page) => ($page->items, $page->next),
+                Err($error) => (null, null),
+            },
+        };
+        ($items, $sku) = $batch;
+    } else if ($order == 'barcoded') {
+        (?List<Product>, ?String) $batch = match ($backward) {
+            true => match (Sqlite::livePage<Product>('warehouse', Query::table('barcodes')
+                ->join('products', 'barcodes.sku', 'products.sku')
+                ->distinct()->orderBy('products.sku')
+                ->select(sku: 'products.sku', name: 'products.name'), size: 2, before: $sku)) {
+                Ok($page) => ($page->items, $page->previous),
+                Err($error) => (null, null),
+            },
+            false => match (Sqlite::livePage<Product>('warehouse', Query::table('barcodes')
+                ->join('products', 'barcodes.sku', 'products.sku')
+                ->distinct()->orderBy('products.sku')
+                ->select(sku: 'products.sku', name: 'products.name'), size: 2, after: $sku)) {
                 Ok($page) => ($page->items, $page->next),
                 Err($error) => (null, null),
             },
