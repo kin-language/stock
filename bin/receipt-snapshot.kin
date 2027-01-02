@@ -5,10 +5,18 @@ use Kin\Http\JsonIssue;
 use Kin\IO\Stderr;
 use Kin\IO\Stdin;
 
+enum ReceiptLineError { case BlankSku; }
+
 #[Json] #[Record] final class ReceiptLine {
     #[MaxCodePoints(64)] public String $sku;
     #[Range(min: 1, max: 9999)] public Int $units;
     #[MaxCodePoints(32)] #[DefaultValue(Option::none())] public Option<?String> $bin;
+
+    #[Validate]
+    private static function check(String $sku, Int $units, Option<?String> $bin): ?ReceiptLineError {
+        if ($sku->trimAscii()->isEmpty()) { return ReceiptLineError::BlankSku; }
+        return null;
+    }
 }
 
 #[Json] #[Record] final class Receipt {
@@ -45,7 +53,7 @@ if ($input == null) {
     }
     return ExitStatus::Failure;
 }
-(?Receipt, List<JsonFailure>) $checked = match (Json::validate<Receipt>($input)) {
+(?Receipt, List<JsonFailure>) $checked = match (Json::validateRows<Receipt>($input)) {
     Ok($value) => ($value, []),
     Err($errors) => (null, $errors),
 };
@@ -53,13 +61,17 @@ if ($input == null) {
 if ($receipt == null) {
     if ($public) {
         $issues = $failures->map(fn ($error) => JsonIssue::fromJsonRows(
-            $error, at: '/lines', paths: ['/sku', '/units', '/bin']
+            $error, at: '/lines', paths: ['/sku', '/units', '/bin'],
+            fields: ['ReceiptLineError::BlankSku' => 'sku']
         ));
         Stderr::write(issueText($issues));
         return ExitStatus::Failure;
     }
     $problem = $failures->map(fn ($error) => match ($error) {
-        JsonFailure::Validation($path, $reason) => "{$path}: {$reason}",
+        JsonFailure::Validation($path, $reason) => match ($reason == 'ReceiptLineError::BlankSku') {
+            true => "{$path}/sku: expected a nonblank SKU",
+            false => "{$path}: {$reason}",
+        },
         JsonFailure::DuplicateKey($path) => "Duplicate key at {$path}",
         JsonFailure::WrongType($path) => "Invalid receipt JSON: wrong type at {$path}",
         JsonFailure::MissingField($path) => "Missing field at {$path}",
@@ -74,23 +86,8 @@ if ($receipt == null) {
     return ExitStatus::Failure;
 }
 $total = 0;
-MutableList<JsonIssue> $blanks = [];
-foreach ($receipt->lines as $index => $line) {
-    if ($line->sku->trimAscii()->isEmpty()) {
-        $blanks[] = new JsonIssue(JsonCode::Validation, "/lines/{$index}/sku");
-    }
+foreach ($receipt->lines as $line) {
     $total = $total + $line->units;
-}
-if (!$blanks->isEmpty()) {
-    if ($public) {
-        Stderr::write(issueText($blanks->freeze()));
-    } else {
-        foreach ($blanks as $issue) {
-            $path = $issue->path ?? '';
-            Stderr::write("{$path}: expected a nonblank SKU\n");
-        }
-    }
-    return ExitStatus::Failure;
 }
 ?String $snapshot = match (Json::encode(new ReceiptSnapshot($total, $receipt))) {
     Ok($json) => $json,

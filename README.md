@@ -40,23 +40,24 @@ An optional `reference` (`Option<String>`) can contain up to 64 Unicode code poi
 printf '%s' '{"reference":"PO-17","lines":[{"sku":"Coffee","units":2},{"sku":"Mint","units":3,"bin":null},{"sku":"Tea","units":1,"bin":"B-4"}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
 ```
 
-When constructing a line in Kin, `new ReceiptLine('Coffee', 2)` leaves `bin` out of the JSON because its default is `Option::none()`. Passing `bin: Option::some(null)` writes an explicit `null`.
+`ReceiptLine::create('Coffee', 2)` checks the SKU and returns a result. The successful line omits `bin` from its JSON because the default is `Option::none()`. Passing `bin: Option::some(null)` writes an explicit `null`.
 
 `#[Count]` accepts 1–85 lines. Each needs a nonblank SKU of at most 64 Unicode code points and an integer `units` from 1 to 9,999. `#[MaxBytes(1048576)]` allows 1 MiB for `supplier`, including its delimiters. The entire input has a separate limit of 1 MiB plus 128 KiB.
 
-`Json::validate<Receipt>()` reports multiple field errors on stderr using zero-based line indexes. This command exits with status 1 and writes no snapshot:
+`Json::validateRows<Receipt>()` checks each line independently. The blank SKU on the first line and the field errors on the next two lines appear together on stderr in input order. This command exits with status 1 and writes no snapshot:
 
 ```sh
-printf '%s' '{"lines":[{"sku":"Coffee","units":0},{"bin":false,"units":3}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
+printf '%s' '{"lines":[{"sku":" ","units":1},{"bin":false,"units":3},{"sku":"Coffee","units":0}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
 ```
 
 ```text
-/lines/0/units: Json::Range
+/lines/0/sku: expected a nonblank SKU
 Invalid receipt JSON: wrong type at /lines/1/bin
 Missing field at /lines/1/sku
+/lines/2/units: Json::Range
 ```
 
-More than 16 JSON issues produce a single limit error. Malformed JSON, a duplicate key or an unexpected field also replaces earlier diagnostics. After JSON validation succeeds, Stock checks every SKU for blank text.
+Kin runs the blank-SKU check only after that line’s fields pass. A line with both a blank SKU and a mistyped quantity reports the quantity first. More than 16 issues across the receipt produce a single limit error. Malformed JSON, a duplicate key or an unexpected field also replaces earlier diagnostics.
 
 For machine-readable validation errors, append `-- --json-errors`. The command writes one JSON array to stderr in error order. `JsonIssue::fromJsonRows()` exposes only `sku`, `units` and `bin` paths under `/lines`. Other paths, including duplicate keys inside `supplier`, are `null`. Successful snapshots stay unchanged and still contain the supplier data.
 
