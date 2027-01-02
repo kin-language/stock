@@ -58,6 +58,15 @@ Missing field at /lines/1/sku
 
 More than 16 JSON issues produce a single limit error. Malformed JSON, a duplicate key or an unexpected field also replaces earlier diagnostics. After JSON validation succeeds, Stock checks every SKU for blank text.
 
+For machine-readable validation errors, append `-- --json-errors`. The command writes one JSON array to stderr in error order. `JsonIssue::fromJsonRows()` exposes only `sku`, `units` and `bin` paths under `/lines`. Other paths, including duplicate keys inside `supplier`, are `null`. Successful snapshots stay unchanged and still contain the supplier data.
+
+```sh
+printf '%s' '{"lines":[{"sku":"Coffee","units":0}],"supplier":{"lot":1,"lot":2}}' | ./build/receipt-snapshot --allow-stdin -- --json-errors
+# [{"code":"duplicate_key","path":null}]
+printf '%s' '{"lines":[{"sku":"Coffee","units":0}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin -- --json-errors
+# [{"code":"validation","path":"/lines/0/units"}]
+```
+
 ## Print the shift handover
 
 The [shift report](bin/shift.kin) lists empty shelves first, then products with a positive balance at or below reserve. Each SKU appears at most once.

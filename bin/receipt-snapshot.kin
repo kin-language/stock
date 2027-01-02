@@ -1,4 +1,7 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Http\JsonCode;
+use Kin\Http\JsonIssue;
 use Kin\IO\Stderr;
 use Kin\IO\Stdin;
 
@@ -19,19 +22,43 @@ use Kin\IO\Stdin;
     public Receipt $receipt;
 }
 
+#[Effects(Effect::Args, Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$public = $args->count() == 1 && ($args[0] ?? '') == '--json-errors';
+if (!$args->isEmpty() && !$public) {
+    Stderr::write("Usage: receipt-snapshot [-- --json-errors]\n");
+    return ExitStatus::Usage;
+}
 // Allow 128 KiB for the lines, including escaped Unicode surrogate pairs.
-#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
-?String $input = match (Stdin::readText(maxBytes: 1179648)) {
-    Ok($text) => $text,
-    Err($error) => null,
+(?String, ?JsonCode) $read = match (Stdin::readText(maxBytes: 1179648)) {
+    Ok($text) => ($text, null),
+    Err(IoFailure::TooLarge) => (null, JsonCode::TooLarge),
+    Err(IoFailure::InvalidUtf8) => (null, JsonCode::InvalidUtf8),
+    Err($error) => (null, null),
 };
+($input, $code) = $read;
 if ($input == null) {
-    Stderr::write("Expected UTF-8 input of at most 1179648 bytes\n");
+    if ($public && $code != null) {
+        Stderr::write(issueText([new JsonIssue($code)]));
+    } else {
+        Stderr::write("Expected UTF-8 input of at most 1179648 bytes\n");
+    }
     return ExitStatus::Failure;
 }
-(?Receipt, String) $checked = match (Json::validate<Receipt>($input)) {
-    Ok($value) => ($value, ''),
-    Err($errors) => (null, $errors->map(fn ($error) => match ($error) {
+(?Receipt, List<JsonFailure>) $checked = match (Json::validate<Receipt>($input)) {
+    Ok($value) => ($value, []),
+    Err($errors) => (null, $errors),
+};
+($receipt, $failures) = $checked;
+if ($receipt == null) {
+    if ($public) {
+        $issues = $failures->map(fn ($error) => JsonIssue::fromJsonRows(
+            $error, at: '/lines', paths: ['/sku', '/units', '/bin']
+        ));
+        Stderr::write(issueText($issues));
+        return ExitStatus::Failure;
+    }
+    $problem = $failures->map(fn ($error) => match ($error) {
         JsonFailure::Validation($path, $reason) => "{$path}: {$reason}",
         JsonFailure::DuplicateKey($path) => "Duplicate key at {$path}",
         JsonFailure::WrongType($path) => "Invalid receipt JSON: wrong type at {$path}",
@@ -42,23 +69,29 @@ if ($input == null) {
         JsonFailure::UnknownField($path) => 'Invalid receipt JSON: unexpected field',
         JsonFailure::Syntax($at) => 'Invalid receipt JSON',
         JsonFailure::ResourceLimit => 'Receipt JSON exceeds validation limits',
-    })->join("\n")),
-};
-($receipt, $problem) = $checked;
-if ($receipt == null) {
+    })->join("\n");
     Stderr::write("{$problem}\n");
     return ExitStatus::Failure;
 }
 $total = 0;
-$blank = false;
+MutableList<JsonIssue> $blanks = [];
 foreach ($receipt->lines as $index => $line) {
     if ($line->sku->trimAscii()->isEmpty()) {
-        Stderr::write("/lines/{$index}/sku: expected a nonblank SKU\n");
-        $blank = true;
+        $blanks[] = new JsonIssue(JsonCode::Validation, "/lines/{$index}/sku");
     }
     $total = $total + $line->units;
 }
-if ($blank) { return ExitStatus::Failure; }
+if (!$blanks->isEmpty()) {
+    if ($public) {
+        Stderr::write(issueText($blanks->freeze()));
+    } else {
+        foreach ($blanks as $issue) {
+            $path = $issue->path ?? '';
+            Stderr::write("{$path}: expected a nonblank SKU\n");
+        }
+    }
+    return ExitStatus::Failure;
+}
 ?String $snapshot = match (Json::encode(new ReceiptSnapshot($total, $receipt))) {
     Ok($json) => $json,
     Err($error) => null,
@@ -68,3 +101,10 @@ if ($snapshot == null) {
     return ExitStatus::Failure;
 }
 echo "{$snapshot}\n";
+
+function issueText(List<JsonIssue> $issues): String {
+    return match (Json::encode($issues)) {
+        Ok($text) => "{$text}\n",
+        Err($error) => "Could not encode receipt issues\n",
+    };
+}
