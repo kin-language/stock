@@ -44,20 +44,21 @@ printf '%s' '{"reference":"PO-17","lines":[{"sku":"Coffee","units":2},{"sku":"Mi
 
 `#[Count]` accepts 1–85 lines. Each needs a nonblank SKU of at most 64 Unicode code points and an integer `units` from 1 to 9,999. `#[MaxBytes(1048576)]` allows 1 MiB for `supplier`, including its delimiters. The entire input has a separate limit of 1 MiB plus 128 KiB.
 
-`Json::validateRows<Receipt>()` checks each line independently. The blank SKU on the first line and the field errors on the next two lines appear together on stderr in input order. This command exits with status 1 and writes no snapshot:
+`Json::validateRows<Receipt>()` checks each line independently. `#[NotBlankAscii]` catches a blank SKU even when the same line has a mistyped quantity. It preserves surrounding whitespace on nonblank SKUs. The record validator keeps the same blank check for `ReceiptLine::create()` and `with()`. This command exits with status 1 and writes no snapshot:
 
 ```sh
-printf '%s' '{"lines":[{"sku":" ","units":1},{"bin":false,"units":3},{"sku":"Coffee","units":0}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
+printf '%s' '{"lines":[{"sku":" ","units":"x"},{"bin":false,"units":3},{"sku":"Coffee","units":0}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
 ```
 
 ```text
 /lines/0/sku: expected a nonblank SKU
+Invalid receipt JSON: wrong type at /lines/0/units
 Invalid receipt JSON: wrong type at /lines/1/bin
 Missing field at /lines/1/sku
 /lines/2/units: Json::Range
 ```
 
-Kin runs the blank-SKU check only after that line’s fields pass. A line with both a blank SKU and a mistyped quantity reports the quantity first. More than 16 issues across the receipt produce a single limit error. Malformed JSON, a duplicate key or an unexpected field also replaces earlier diagnostics.
+More than 16 issues across the receipt produce a single limit error. Malformed JSON, a duplicate key or an unexpected field also replaces earlier diagnostics.
 
 For machine-readable validation errors, append `-- --json-errors`. The command writes one JSON array to stderr in error order. `JsonIssue::fromJsonRows()` exposes only `sku`, `units` and `bin` paths under `/lines`. Other paths, including duplicate keys inside `supplier`, are `null`. Successful snapshots stay unchanged and still contain the supplier data.
 

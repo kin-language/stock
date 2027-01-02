@@ -8,7 +8,7 @@ use Kin\IO\Stdin;
 enum ReceiptLineError { case BlankSku; }
 
 #[Json] #[Record] final class ReceiptLine {
-    #[MaxCodePoints(64)] public String $sku;
+    #[MaxCodePoints(64)] #[NotBlankAscii] public String $sku;
     #[Range(min: 1, max: 9999)] public Int $units;
     #[MaxCodePoints(32)] #[DefaultValue(Option::none())] public Option<?String> $bin;
 
@@ -61,15 +61,14 @@ if ($input == null) {
 if ($receipt == null) {
     if ($public) {
         $issues = $failures->map(fn ($error) => JsonIssue::fromJsonRows(
-            $error, at: '/lines', paths: ['/sku', '/units', '/bin'],
-            fields: ['ReceiptLineError::BlankSku' => 'sku']
+            $error, at: '/lines', paths: ['/sku', '/units', '/bin']
         ));
         Stderr::write(issueText($issues));
         return ExitStatus::Failure;
     }
     $problem = $failures->map(fn ($error) => match ($error) {
-        JsonFailure::Validation($path, $reason) => match ($reason == 'ReceiptLineError::BlankSku') {
-            true => "{$path}/sku: expected a nonblank SKU",
+        JsonFailure::Validation($path, $reason) => match ($reason == 'Json::NotBlankAscii') {
+            true => "{$path}: expected a nonblank SKU",
             false => "{$path}: {$reason}",
         },
         JsonFailure::DuplicateKey($path) => "Duplicate key at {$path}",
