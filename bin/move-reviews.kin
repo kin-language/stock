@@ -44,13 +44,15 @@ $warehouse = $args[0] ?? '';
 $status = $args[1] ?? '';
 $history = $status == 'history' || $status == 'history-by-sku';
 $summary = $status == 'by-sku' || $status == 'repeat-unreviewed';
+$compareBin = $status == 'matches-bin' || $status == 'unmatched-bin';
 $backward = $history && $args->count() == 3 && ($args[2] ?? '') == '--backward';
 $reviewer = $args[2] ?? '';
 $byReviewer = $status == 'by-sku' && $args->count() == 3 && !$reviewer->trimAscii()->isEmpty();
 if (($args->count() != 2 && !$backward && !$byReviewer) || $warehouse->isEmpty() ||
-    (!$history && !$summary && $status != 'pending' && $status != 'reviewed' && $status != 'pending-count')) {
+    (!$history && !$summary && !$compareBin && $status != 'pending' && $status != 'reviewed' && $status != 'pending-count')) {
     Stderr::write("Usage: move-reviews -- WAREHOUSE history|history-by-sku [--backward]\n");
     Stderr::write("       move-reviews -- WAREHOUSE by-sku [REVIEWER]\n");
+    Stderr::write("       move-reviews -- WAREHOUSE matches-bin|unmatched-bin\n");
     Stderr::write("       move-reviews -- WAREHOUSE pending|reviewed|pending-count|repeat-unreviewed\n");
     return ExitStatus::Usage;
 }
@@ -177,13 +179,31 @@ if ($status == 'pending-count') {
     return ExitStatus::Success;
 }
 
-$result = match ($status == 'pending') {
-    true => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
-        ->where('warehouse', $warehouse)->whereDoesntHave(MoveRelation::Review)->orderBy('id'),
-        maxRows: 1000),
-    false => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
-        ->where('warehouse', $warehouse)->whereHas(MoveRelation::Review)->orderBy('id'),
-        maxRows: 1000),
+$result = match ($compareBin) {
+    true => match ($status == 'matches-bin') {
+        true => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
+            ->where('warehouse', $warehouse)
+            ->whereExists(Query::table('bins')
+                ->whereColumn('warehouse', 'bin_moves.warehouse')
+                ->whereColumn('sku', 'bin_moves.sku')
+                ->whereColumn('label', 'bin_moves.new_label'))
+            ->orderBy('id'), maxRows: 1000),
+        false => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
+            ->where('warehouse', $warehouse)
+            ->whereNotExists(Query::table('bins')
+                ->whereColumn('warehouse', 'bin_moves.warehouse')
+                ->whereColumn('sku', 'bin_moves.sku')
+                ->whereColumn('label', 'bin_moves.new_label'))
+            ->orderBy('id'), maxRows: 1000),
+    },
+    false => match ($status == 'pending') {
+        true => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
+            ->where('warehouse', $warehouse)->whereDoesntHave(MoveRelation::Review)->orderBy('id'),
+            maxRows: 1000),
+        false => Sqlite::liveAll<MoveSummary>('warehouse', Query::table('bin_moves')
+            ->where('warehouse', $warehouse)->whereHas(MoveRelation::Review)->orderBy('id'),
+            maxRows: 1000),
+    },
 };
 ($rows, $problem) = match ($result) {
     Ok($moves) => ($moves, ''),

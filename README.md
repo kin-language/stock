@@ -1118,6 +1118,17 @@ The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. Th
 
 [move-reviews](bin/move-reviews.kin) shares [MoveRelation::Review](src/Stock/MoveRelation.kin) with the writer. The fifth migration makes `move_reviews.move_id` unique, so the relationship is `#[HasOne]`. `pending` and `pending-count` use `whereDoesntHave(MoveRelation::Review)`. `reviewed` uses `whereHas(MoveRelation::Review)`. SQLite checks for a matching review in the same statement without loading the reviewer. `kin permissions` lists these checks under `relationshipFilters`.
 
+To compare recorded destinations with current bins regardless of review status, run:
+
+```sh
+./build/move-reviews "$live" -- Zürich matches-bin
+# 1 Coffee: Zürich / B-12 -> Zürich / C-7
+./build/move-reviews "$live" -- Zürich unmatched-bin
+# No output until a destination differs or a bin goes missing.
+```
+
+`matches-bin` uses `whereExists` to require one `bins` row with the move’s warehouse, SKU and destination label. Coffee in Basel and Mint at the right label in Zürich cannot combine to match a Zürich Coffee move. `unmatched-bin` uses `whereNotExists` and includes missing bins and null labels. If Coffee returns to a previous label, several moves can match. `kin permissions` shows all three comparisons under `correlations`.
+
 For the full audit history, run `./build/move-reviews "$live" -- Zürich history`. The sample prints `1 Coffee: Zürich / B-12 -> Zürich / C-7 (unspecified)`. This report includes reviewed and pending moves, highest ID first. It reads 100 moves at a time with `Sqlite::livePage`, starting with a null cursor and following `next` until it is null, even on a full final page.
 
 To keep each SKU’s moves together, run `./build/move-reviews "$live" -- Zürich history-by-sku`. It sorts SKUs in ascending UTF-8 byte order and shows the highest move ID first within each SKU. The cursor carries both the SKU and ID so a SKU can span several 100-row pages.
