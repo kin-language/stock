@@ -17,11 +17,11 @@ $first = $args[0] ?? '';
 $batch = $args->count() == 2 && $first == '--batch';
 List<String> $codes = [$first];
 if ($batch) {
-    $codes = match (Json::decode<List<String>>($args[1] ?? '', maxBytes: 32)) {
+    $codes = match (Json::decode<List<String>>($args[1] ?? '', minCount: 1, maxCount: 32, maxBytes: 32)) {
         Ok($items) => $items,
         Err($error) => [],
     };
-    if ($codes->isEmpty() || $codes->count() > 32 || $codes->any(fn ($code) => $code->isEmpty())) {
+    if ($codes->isEmpty() || $codes->any(fn ($code) => $code->isEmpty())) {
         Stderr::write("Expected a JSON array of 1 to 32 barcodes, each 1 to 32 bytes\n");
         return ExitStatus::Usage;
     }

@@ -505,7 +505,7 @@ kin build bin/barcode-sheet.kin
 
 Only the fixture creates products. The scanner and catalog need live-read access alone. An unknown barcode exits with status 1. An empty code or one longer than 32 bytes exits with status 2.
 
-`--batch` accepts a JSON array of 1 to 32 scans. `Json::decode<List<String>>` checks each decoded barcode against the 32-byte limit before any lookup. `Json::encode` checks each returned SKU against the catalog’s 64-byte limit. The output preserves scan order and repeats. Each lookup reads the latest committed data independently. If any scan fails, the command prints no partial array.
+`--batch` accepts a JSON array of 1 to 32 scans. `Json::decode<List<String>>` checks the array length (`minCount: 1, maxCount: 32`) before checking each decoded barcode (`maxBytes: 32`). The scanner also rejects empty strings before any lookup. `Json::encode` checks each returned SKU against the catalog’s 64-byte limit. The output preserves scan order and repeats. Each lookup reads the latest committed data independently. If any scan fails, the command prints no partial array.
 
 [catalog](bin/catalog.kin) reads two products per page. In `sku` order, `Sqlite::livePage` returns a `StringPage<Product>` for forward reads. Its `next` is the last SKU to pass as `after`, or `null` when finished. In `name` order, a `StringIdCursor<String>` carries both name and SKU so two products called `House blend` can straddle a page boundary without skipping either one.
 
