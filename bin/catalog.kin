@@ -9,9 +9,28 @@ use App\Stock\Product;
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $order = $args[0] ?? '';
-$backward = $args->count() == 2 && ($args[1] ?? '') == '--backward';
+$second = $args[1] ?? '';
+if ($order == '--warehouse' && $args->count() == 2 && !$second->isEmpty()) {
+    ?List<Product> $matches = match (Sqlite::liveAll<Product>('warehouse', Query::table('bins')
+        ->lookup('products', 'bins.sku', 'products.sku')
+        ->where('bins.warehouse', $second)
+        ->orderBy('bins.sku')
+        ->select(sku: 'products.sku', name: 'products.name'), maxRows: 1000)) {
+        Ok($rows) => $rows,
+        Err($error) => null,
+    };
+    if ($matches == null) {
+        Stderr::write("Could not read warehouse catalog\n");
+        return ExitStatus::Failure;
+    }
+    foreach ($matches as $product) {
+        echo "{$product->sku}: {$product->name}\n";
+    }
+    return ExitStatus::Success;
+}
+$backward = $args->count() == 2 && $second == '--backward';
 if (($order != 'sku' && $order != 'name') || ($args->count() != 1 && !$backward)) {
-    Stderr::write("Usage: catalog -- sku|name [--backward]\n");
+    Stderr::write("Usage: catalog -- sku|name [--backward] or --warehouse NAME\n");
     return ExitStatus::Usage;
 }
 

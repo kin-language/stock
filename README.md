@@ -490,6 +490,7 @@ Use a trusted, closed snapshot of at most 64 MiB, never a live database. Neither
 
 ```sh
 kin build bin/scan-barcode.kin
+kin permissions bin/catalog.kin
 kin build bin/catalog.kin
 kin permissions bin/barcode-sheet.kin
 kin build bin/barcode-sheet.kin
@@ -508,6 +509,10 @@ kin build bin/barcode-sheet.kin
     ./build/catalog "$live" -- sku --backward
     ./build/catalog "$live" -- name
     ./build/catalog "$live" -- name --backward
+    ./build/catalog "$live" -- --warehouse Zürich
+    # Cocoa: Cocoa powder
+    # Coffee: House blend
+    # Mint: Peppermint tea
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --from 42
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --matching-from 42
@@ -521,6 +526,8 @@ Only the fixture creates products. The scanner and catalog need live-read access
 [catalog](bin/catalog.kin) reads two products per page. In `sku` order, `Sqlite::livePage` returns a `StringPage<Product>` for forward reads. Its `next` is the last SKU to pass as `after`, or `null` when finished. In `name` order, a `StringIdCursor<String>` carries both name and SKU so two products called `House blend` can straddle a page boundary without skipping either one.
 
 `--backward` starts with `before: null` and follows `previous`. Each page stays in ascending order. For example, `name --backward` prints `Coffee-Decaf` and `Mint`, then `Cocoa` and `Coffee`, then `Tea`. Each page is a fresh live read, so concurrent edits can change later results.
+
+`--warehouse Zürich` lists catalog products with a bin record in Zürich, even when the label is null. Bins can exist before their products, so `bins.sku` has no foreign key. `lookup('products', 'bins.sku', 'products.sku')` uses the leading column of the `bins_sku_warehouse` index and the product primary key. An imported `coffee` won't match `Coffee`. This single live read returns up to 1,000 matches in SKU order and fails without partial output if there are more.
 
 ### Print one line per product
 
