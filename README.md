@@ -516,6 +516,9 @@ kin build bin/barcode-sheet.kin
     ./build/catalog "$live" -- --warehouse Zürich Cocoa          # Cocoa: Cocoa powder
     ./build/catalog "$live" -- --warehouse Zürich 'House blend'  # Coffee: House blend
     ./build/catalog "$live" -- --warehouse Basel 'Cocoa powder'  # No match
+    ./build/catalog "$live" -- --warehouses '["Zürich","Basel"]' 'House blend'
+    # Coffee: House blend
+    ./build/catalog "$live" -- --warehouses '[]'  # No products selected
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --from 42
     ./build/barcode-sheet "$live" --allow-sqlite-read-scope=warehouse -- --matching-from 42
@@ -533,6 +536,8 @@ Only the fixture creates products. The scanner and catalog need live-read access
 `--warehouse Zürich` lists catalog products with a bin record in Zürich, even when the label is null. Bins can exist before their products, so `bins.sku` has no foreign key. `lookup('products', 'bins.sku', 'products.sku')` uses the leading column of the `bins_sku_warehouse` index and the product primary key. An imported `coffee` won't match `Coffee`. This single live read returns up to 1,000 matches in SKU order and fails without partial output if there are more.
 
 Add an exact SKU or product name after the warehouse to narrow the list. `whereAnyOf` groups `bins.sku` and `products.name` under the same warehouse filter. Searching Zürich for `House blend` returns Coffee once: the Basel bin is outside the warehouse and Coffee-Decaf has no bin in Zürich. `kin permissions` shows both alternatives under `predicateGroups`.
+
+Use `--warehouses` with a JSON array of up to 32 nonempty names to search several warehouses together. `whereIn` selects their bins; `[]` matches nothing. `distinct()` compares the projected SKU and name, so Coffee appears once even though both warehouses stock it. If Basel adds Coffee-Decaf, the same `House blend` search returns both SKUs. The 1,000-row limit applies after SQLite removes duplicates.
 
 ### Print one line per product
 

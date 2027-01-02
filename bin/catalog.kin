@@ -12,21 +12,33 @@ $order = $args[0] ?? '';
 $second = $args[1] ?? '';
 $term = $args[2] ?? '';
 $search = $args->count() == 3 && !$term->isEmpty();
-if ($order == '--warehouse' && ($args->count() == 2 || $search) && !$second->isEmpty()) {
+if (($order == '--warehouse' || $order == '--warehouses') && ($args->count() == 2 || $search) && !$second->isEmpty()) {
+    List<String> $warehouses = [$second];
+    if ($order == '--warehouses') {
+        ?List<String> $names = match (Json::decode<List<String>>($second, maxCount: 32)) {
+            Ok($items) => $items,
+            Err($error) => null,
+        };
+        if ($names == null || $names->any(fn ($name) => $name->isEmpty())) {
+            Stderr::write("Expected a JSON array of up to 32 nonempty warehouse names\n");
+            return ExitStatus::Usage;
+        }
+        $warehouses = $names;
+    }
     $result = match ($search) {
         true => Sqlite::liveAll<Product>('warehouse', Query::table('bins')
             ->lookup('products', 'bins.sku', 'products.sku')
-            ->where('bins.warehouse', $second)
+            ->whereIn('bins.warehouse', $warehouses)
             ->whereAnyOf([
                 Query::where('bins.sku', $term),
                 Query::where('products.name', $term),
             ])
-            ->orderBy('bins.sku')
+            ->distinct()->orderBy('products.sku')
             ->select(sku: 'products.sku', name: 'products.name'), maxRows: 1000),
         false => Sqlite::liveAll<Product>('warehouse', Query::table('bins')
             ->lookup('products', 'bins.sku', 'products.sku')
-            ->where('bins.warehouse', $second)
-            ->orderBy('bins.sku')
+            ->whereIn('bins.warehouse', $warehouses)
+            ->distinct()->orderBy('products.sku')
             ->select(sku: 'products.sku', name: 'products.name'), maxRows: 1000),
     };
     ?List<Product> $matches = match ($result) {
@@ -44,7 +56,7 @@ if ($order == '--warehouse' && ($args->count() == 2 || $search) && !$second->isE
 }
 $backward = $args->count() == 2 && $second == '--backward';
 if (($order != 'sku' && $order != 'name') || ($args->count() != 1 && !$backward)) {
-    Stderr::write("Usage: catalog -- sku|name [--backward] or --warehouse NAME [SKU_OR_NAME]\n");
+    Stderr::write("Usage: catalog -- sku|name [--backward] or --warehouse NAME [SKU_OR_NAME] or --warehouses JSON [SKU_OR_NAME]\n");
     return ExitStatus::Usage;
 }
 
