@@ -6,11 +6,53 @@ use Kin\Database\StringIdCursor;
 use Kin\IO\Stderr;
 use App\Stock\Product;
 
+#[Row] #[Record] final class BarcodeCheck {
+    public String $sku;
+    public String $name;
+    public ?String $code;
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $order = $args[0] ?? '';
 $second = $args[1] ?? '';
 $term = $args[2] ?? '';
+$barcodeBackward = $args->count() == 3 && $term == '--backward';
+if ($order == '--barcode' && ($args->count() == 2 || $barcodeBackward)
+    && !$second->isEmpty() && $second->byteLength() <= 32) {
+    ?StringIdCursor<String> $cursor = null;
+    while (true) {
+        (?List<BarcodeCheck>, ?StringIdCursor<String>) $batch = match ($barcodeBackward) {
+            true => match (Sqlite::livePage<BarcodeCheck>('warehouse', Query::table('products')
+                ->leftJoin('barcodes', 'products.sku', 'barcodes.sku')->onValue('barcodes.code', $second)
+                ->distinct()->orderBy('products.name')->orderBy('products.sku')
+                ->select(sku: 'products.sku', name: 'products.name', code: 'barcodes.code'), size: 2, before: $cursor)) {
+                Ok($page) => ($page->items, $page->previous),
+                Err($error) => (null, null),
+            },
+            false => match (Sqlite::livePage<BarcodeCheck>('warehouse', Query::table('products')
+                ->leftJoin('barcodes', 'products.sku', 'barcodes.sku')->onValue('barcodes.code', $second)
+                ->distinct()->orderBy('products.name')->orderBy('products.sku')
+                ->select(sku: 'products.sku', name: 'products.name', code: 'barcodes.code'), size: 2, after: $cursor)) {
+                Ok($page) => ($page->items, $page->next),
+                Err($error) => (null, null),
+            },
+        };
+        ($rows, $next) = $batch;
+        if ($rows == null) {
+            Stderr::write("Could not read product catalog\n");
+            return ExitStatus::Failure;
+        }
+        foreach ($rows as $row) {
+            $mark = match ($row->code == null) { true => '', false => ' [match]' };
+            echo "{$row->sku}: {$row->name}{$mark}\n";
+        }
+        if ($next == null) { break; }
+        $cursor = $next;
+    }
+    return ExitStatus::Success;
+}
+
 $search = $args->count() == 3 && !$term->isEmpty();
 $byWarehouse = $order == '--warehouse' || $order == '--warehouses';
 $backward = $args->count() == 2 && $second == '--backward';
@@ -28,7 +70,8 @@ if ($byWarehouse && ($args->count() == 2 || $search) && !$second->isEmpty()) {
         $warehouses = $names;
     }
 } else if (($order != 'sku' && $order != 'name' && $order != 'barcoded') || ($args->count() != 1 && !$backward)) {
-    Stderr::write("Usage: catalog -- sku|name|barcoded [--backward] or --warehouse NAME [SKU_OR_NAME] or --warehouses JSON [SKU_OR_NAME]\n");
+    Stderr::write("Usage: catalog -- sku|name|barcoded [--backward] or --barcode CODE [--backward]\n");
+    Stderr::write("       catalog -- --warehouse NAME [SKU_OR_NAME] or --warehouses JSON [SKU_OR_NAME]\n");
     return ExitStatus::Usage;
 }
 

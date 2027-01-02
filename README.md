@@ -513,6 +513,13 @@ kin build bin/barcode-sheet.kin
     # Coffee: House blend
     # Mint: Peppermint tea
     ./build/catalog "$live" -- barcoded --backward
+    ./build/catalog "$live" -- --barcode 00042
+    # Tea: Breakfast tea
+    # Cocoa: Cocoa powder
+    # Coffee: House blend [match]
+    # Coffee-Decaf: House blend
+    # Mint: Peppermint tea
+    ./build/catalog "$live" -- --barcode 00042 --backward
     ./build/catalog "$live" -- --warehouse Zürich
     # Cocoa: Cocoa powder
     # Coffee: House blend
@@ -538,6 +545,8 @@ Only the fixture creates products. The scanner and catalog need live-read access
 `--backward` starts with `before: null` and follows `previous`. Each page stays in ascending order. For example, `name --backward` prints `Coffee-Decaf` and `Mint`, then `Cocoa` and `Coffee`, then `Tea`. Each page is a fresh live read, so concurrent edits can change later results.
 
 `barcoded` lists only products with at least one barcode. It joins `barcodes` to `products` through the SKU foreign key and selects distinct product SKUs and names. Coffee’s two codes (`00042` and `00043`) take one slot, leaving room for Mint on the first page. The cursor uses `products.sku`, so adding more codes for Coffee never pushes Coffee onto another page. Use the barcode sheet below to see the codes themselves.
+
+`--barcode CODE` keeps the full catalog and marks the product that owns the exact code. `00042` marks Coffee, `42` marks Mint and an unknown code leaves every row unmarked. Use 1–32 UTF-8 bytes. The `leftJoin` uses `onValue` on the barcode primary key, so each product has at most one match. The two-row pages use `products.name` and `products.sku` together. With `--backward`, Coffee-Decaf starts the first page and Coffee ends the next one, even though both have the same name.
 
 `--warehouse Zürich` lists catalog products with a bin record in Zürich, even when the label is null. Bins can exist before their products, so `bins.sku` has no foreign key. `lookup('products', 'bins.sku', 'products.sku')` uses the leading column of the `bins_sku_warehouse` index and the product primary key. Bins without an exact catalog match drop out. An imported `coffee` won't match `Coffee`.
 
