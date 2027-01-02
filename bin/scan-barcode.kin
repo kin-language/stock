@@ -13,26 +13,54 @@ enum BarcodeRelation {
 
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
-$code = $args[0] ?? '';
-if ($args->count() != 1 || $code->isEmpty() || $code->byteLength() > 32) {
-    Stderr::write("Usage: scan-barcode -- CODE (1 to 32 bytes)\n");
+$first = $args[0] ?? '';
+$batch = $args->count() == 2 && $first == '--batch';
+List<String> $codes = [$first];
+if ($batch) {
+    $codes = match (Json::decode<List<String>>($args[1] ?? '', maxBytes: 32)) {
+        Ok($items) => $items,
+        Err($error) => [],
+    };
+    if ($codes->isEmpty() || $codes->count() > 32 || $codes->any(fn ($code) => $code->isEmpty())) {
+        Stderr::write("Expected a JSON array of 1 to 32 barcodes, each 1 to 32 bytes\n");
+        return ExitStatus::Usage;
+    }
+} else if ($args->count() != 1 || $first->isEmpty() || $first->byteLength() > 32) {
+    Stderr::write("Usage: scan-barcode -- CODE (1 to 32 bytes) or --batch JSON\n");
     return ExitStatus::Usage;
 }
 
-($ok, $message) = match (Sqlite::liveOne<Product>('warehouse', Query::table('barcodes')
-    ->join(BarcodeRelation::Product)
-    ->where('barcodes.code', $code)
-    ->select(sku: 'products.sku', name: 'products.name'),
-)) {
-    Ok($row) => match ($row) {
-        Some($product) => (true, "{$product->sku}: {$product->name}\n"),
-        None => (false, "Unknown barcode\n"),
-    },
-    Err(SqliteLiveFailure::Busy) => (false, "Bin database is busy\n"),
-    Err($error) => (false, "Could not read product catalog\n"),
+MutableList<String> $skus = [];
+foreach ($codes as $code) {
+    (?Product, String) $lookup = match (Sqlite::liveOne<Product>('warehouse', Query::table('barcodes')
+        ->join(BarcodeRelation::Product)
+        ->where('barcodes.code', $code)
+        ->select(sku: 'products.sku', name: 'products.name'),
+    )) {
+        Ok($row) => match ($row) {
+            Some($item) => ($item, ''),
+            None => (null, "Unknown barcode\n"),
+        },
+        Err(SqliteLiveFailure::Busy) => (null, "Bin database is busy\n"),
+        Err($error) => (null, "Could not read product catalog\n"),
+    };
+    ($product, $problem) = $lookup;
+    if ($product == null) {
+        Stderr::write($problem);
+        return ExitStatus::Failure;
+    }
+    if (!$batch) {
+        echo "{$product->sku}: {$product->name}\n";
+        return ExitStatus::Success;
+    }
+    $skus[] = $product->sku;
+}
+?String $json = match (Json::encode($skus->freeze(), maxBytes: 64)) {
+    Ok($text) => $text,
+    Err($error) => null,
 };
-if (!$ok) {
-    Stderr::write($message);
+if ($json == null) {
+    Stderr::write("Could not encode product SKUs\n");
     return ExitStatus::Failure;
 }
-echo $message;
+echo "{$json}\n";
