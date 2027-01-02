@@ -6,9 +6,18 @@ use Kin\Database\SqliteWriteFailure;
 use Kin\IO\Stderr;
 use Kin\IO\Stdin;
 
+enum BinInputError { case BlankSku; case BlankLabel; }
+
 #[Json] #[Record] final class BinInput {
     public String $sku;
     public ?String $label;
+
+    #[Validate]
+    private static function check(String $sku, ?String $label): ?BinInputError {
+        if ($sku->trimAscii()->isEmpty()) { return BinInputError::BlankSku; }
+        if ($label != null && $label->trimAscii()->isEmpty()) { return BinInputError::BlankLabel; }
+        return null;
+    }
 }
 
 #[Row] #[Record] final class BinAssignment {
@@ -34,12 +43,27 @@ if ($input == null) {
     Stderr::write("Expected UTF-8 input of at most 65536 bytes\n");
     return ExitStatus::Failure;
 }
-?List<BinInput> $assignments = match (Json::decode<List<BinInput>>($input)) {
-    Ok($items) => $items,
-    Err($error) => null,
+(?List<BinInput>, String) $checked = match (Json::validateEach<BinInput>($input)) {
+    Ok($items) => ($items, ''),
+    Err($errors) => (null, $errors->map(fn ($error) => match ($error) {
+        JsonFailure::Validation($path, $reason) => "{$path}: {$reason}",
+        JsonFailure::MissingField($path) => "Missing field at {$path}",
+        JsonFailure::WrongType($path) => match ($path->isEmpty()) {
+            true => 'Expected a JSON array of bin assignments',
+            false => "Wrong type at {$path}",
+        },
+        JsonFailure::ResourceLimit => 'Bin assignments exceed JSON validation limits',
+        JsonFailure::DuplicateKey($path) => 'Duplicate key in bin assignments',
+        JsonFailure::UnknownField($path) => 'Unexpected field in bin assignments',
+        JsonFailure::Syntax($at) => 'Invalid bin assignment JSON',
+        JsonFailure::NumberRange($path) => "Number out of range at {$path}",
+        JsonFailure::UnknownEnum($path) => "Unknown choice at {$path}",
+        JsonFailure::InvalidDecimal($path) => "Invalid decimal at {$path}",
+    })->join("\n")),
 };
+($assignments, $problem) = $checked;
 if ($assignments == null) {
-    Stderr::write("Expected a JSON array with a string sku and a string or null label per row\n");
+    Stderr::write("{$problem}\n");
     return ExitStatus::Failure;
 }
 // Three bindings per row fit 85 assignments in one 256-binding statement.
@@ -47,18 +71,9 @@ if ($assignments->count() > 85) {
     Stderr::write("Import accepts at most 85 bin assignments\n");
     return ExitStatus::Failure;
 }
-MutableList<BinAssignment> $rows = [];
-foreach ($assignments as $item) {
-    $sku = $item->sku->trimAscii();
-    $label = $item->label?->trimAscii();
-    if ($sku->isEmpty() || ($label?->isEmpty() ?? false)) {
-        Stderr::write("Blank SKU or label: use null for an unassigned bin\n");
-        return ExitStatus::Failure;
-    }
-    $rows[] = new BinAssignment($warehouse, $sku, $label);
-}
-
-$batch = $rows->freeze();
+$batch = $assignments->map(fn ($item) => new BinAssignment(
+    $warehouse, $item->sku->trimAscii(), $item->label?->trimAscii()
+));
 if ($upsert) {
     $duplicate = match ($batch->keyBy(fn ($row) => $row->sku)) {
         Ok($index) => false,

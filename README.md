@@ -801,11 +801,13 @@ Tea: Alpine (CH, min 4)
 
 [import-bins](bin/import-bins.kin) reads a JSON array from stdin for one warehouse. Each row needs a string `sku` and a string or `null` `label`. `trimAscii()` strips surrounding ASCII whitespace from the warehouse, SKU and label without changing case. Blank names and labels fail validation. Use `null` for an unassigned bin.
 
+`Json::validateEach<BinInput>()` checks each row’s fields before running its blank-value checks. A single batch can report both kinds of error in input order. `/2` means the third row and `/1/sku` means the second row’s SKU. If any row fails, neither mode writes any rows.
+
 The command accepts up to 65,536 bytes and 85 rows. Each row binds three columns, so 85 rows use 255 of Kin’s 256 bindings. Both modes use one statement with `maxChanges: 85`. An empty array imports zero rows.
 
 By default, `insertMany` rolls back the batch if a SKU already exists in that warehouse. Pass `--upsert` after the warehouse name to insert new assignments and update only `label` on an existing `(sku, warehouse)` pair. A `null` label clears the assignment. Upsert rejects repeated SKUs in the input after trimming, so row order cannot decide which label wins.
 
-Run from the project root with the SQLite setup above. The second batch tries to add Ginger before a conflicting Coffee row. The example checks that the default import rolled back, then retries with `--upsert` and verifies that Basel’s Coffee stayed untouched.
+Run from the project root with the SQLite setup above. After checking the validation errors and importing Tea and Oats, the example tries to add Ginger before a conflicting Coffee row. It checks that the default import rolled back, then retries with `--upsert` and verifies that Basel’s Coffee stayed untouched.
 
 ```sh
 kin permissions bin/import-bins.kin
@@ -817,6 +819,12 @@ with tempfile.TemporaryDirectory() as directory:
     path = directory + '/bins.db'
     subprocess.run(['python3', 'examples/warehouse.py', path], check=True)
     cmd = ['./build/import-bins', '--allow-stdin', f'--allow-sqlite-write=warehouse={path}', '--', 'Zürich']
+    invalid = '[{"sku":" ","label":null},{"sku":7},{"sku":"Tea","label":" "},{"sku":"Oats","label":null}]'
+    rejected = subprocess.run(cmd, input=invalid, text=True, capture_output=True)
+    assert rejected.returncode == 1 and not rejected.stdout
+    assert rejected.stderr.splitlines() == [
+        '/0: BinInputError::BlankSku', 'Wrong type at /1/sku',
+        'Missing field at /1/label', '/2: BinInputError::BlankLabel']
     subprocess.run(cmd, input='[{"sku":" Tea ","label":" A-4 "},{"sku":"Oats","label":null}]',
                    text=True, check=True)
     batch = '[{"sku":"Ginger","label":"C-2"},{"sku":" Coffee ","label":"X"}]'
