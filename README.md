@@ -1145,6 +1145,16 @@ The first and last reports print `1 Coffee: Zürich / B-12 -> Zürich / C-7`. Th
 
 [move-reviews](bin/move-reviews.kin) shares [MoveRelation::Review](src/Stock/MoveRelation.kin) with the writer. The fifth migration makes `move_reviews.move_id` unique, so the relationship is `#[HasOne]`. `pending` and `pending-count` use `whereDoesntHave(MoveRelation::Review)`. `reviewed` uses `whereHas(MoveRelation::Review)`. SQLite checks for a matching review in the same statement without loading the reviewer. `kin permissions` lists these checks under `relationshipFilters`.
 
+To see pending moves first, followed by reviewed moves in reviewer name order, run:
+
+```sh
+./build/move-reviews "$live" -- Zürich by-reviewer
+# 1 Coffee: Reviewed by Sam
+./build/move-reviews "$live" -- Zürich by-reviewer --backward
+```
+
+The left join gives pending moves a null reviewer. `Nulls::First` places them before every name, and `bin_moves.id` breaks ties. Each live page holds up to 100 moves. With 105 pending moves numbered 1–105, the first page ends at `(null, 100)` and the next starts at 101. Only a null cursor starts a new traversal. `--backward` visits pages from the end while keeping each page in the same order.
+
 To compare recorded destinations with current bins regardless of review status, run:
 
 ```sh

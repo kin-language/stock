@@ -1,6 +1,7 @@
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Cursor;
+use Kin\Database\Nulls;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
@@ -38,6 +39,15 @@ final class SkuReviews
     public Int $reviewed;
 }
 
+#[Row]
+#[Record]
+final class MoveReviewer
+{
+    public Int $id;
+    public String $sku;
+    public ?String $reviewer;
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $warehouse = $args[0] ?? '';
@@ -45,16 +55,56 @@ $status = $args[1] ?? '';
 $history = $status == 'history' || $status == 'history-by-sku';
 $summary = $status == 'by-sku' || $status == 'repeat-unreviewed';
 $compareBin = $status == 'matches-bin' || $status == 'unmatched-bin';
-$backward = $history && $args->count() == 3 && ($args[2] ?? '') == '--backward';
+$backward = ($history || $status == 'by-reviewer') && $args->count() == 3 && ($args[2] ?? '') == '--backward';
 $reviewer = $args[2] ?? '';
 $byReviewer = $status == 'by-sku' && $args->count() == 3 && !$reviewer->trimAscii()->isEmpty();
 if (($args->count() != 2 && !$backward && !$byReviewer) || $warehouse->isEmpty() ||
-    (!$history && !$summary && !$compareBin && $status != 'pending' && $status != 'reviewed' && $status != 'pending-count')) {
-    Stderr::write("Usage: move-reviews -- WAREHOUSE history|history-by-sku [--backward]\n");
+    (!$history && !$summary && !$compareBin && $status != 'by-reviewer' && $status != 'pending' && $status != 'reviewed' && $status != 'pending-count')) {
+    Stderr::write("Usage: move-reviews -- WAREHOUSE history|history-by-sku|by-reviewer [--backward]\n");
     Stderr::write("       move-reviews -- WAREHOUSE by-sku [REVIEWER]\n");
     Stderr::write("       move-reviews -- WAREHOUSE matches-bin|unmatched-bin\n");
     Stderr::write("       move-reviews -- WAREHOUSE pending|reviewed|pending-count|repeat-unreviewed\n");
     return ExitStatus::Usage;
+}
+
+if ($status == 'by-reviewer') {
+    ?Cursor<?String> $cursor = null;
+    while (true) {
+        (?List<MoveReviewer>, ?Cursor<?String>) $batch = match ($backward) {
+            true => match (Sqlite::livePage<MoveReviewer>('warehouse', Query::table('bin_moves')
+                ->leftJoin(MoveRelation::Review)->where('bin_moves.warehouse', $warehouse)
+                ->distinct()->orderBy('move_reviews.reviewer', nulls: Nulls::First)->orderBy('bin_moves.id')
+                ->select(id: 'bin_moves.id', sku: 'bin_moves.sku', reviewer: 'move_reviews.reviewer'),
+                size: 100, before: $cursor)) {
+                Ok($page) => ($page->items, $page->previous),
+                Err($error) => (null, null),
+            },
+            false => match (Sqlite::livePage<MoveReviewer>('warehouse', Query::table('bin_moves')
+                ->leftJoin(MoveRelation::Review)->where('bin_moves.warehouse', $warehouse)
+                ->distinct()->orderBy('move_reviews.reviewer', nulls: Nulls::First)->orderBy('bin_moves.id')
+                ->select(id: 'bin_moves.id', sku: 'bin_moves.sku', reviewer: 'move_reviews.reviewer'),
+                size: 100, after: $cursor)) {
+                Ok($page) => ($page->items, $page->next),
+                Err($error) => (null, null),
+            },
+        };
+        ($rows, $next) = $batch;
+        if ($rows == null) {
+            Stderr::write("Could not read move reviewers\n");
+            return ExitStatus::Failure;
+        }
+        foreach ($rows as $row) {
+            $name = $row->reviewer;
+            if ($name == null) {
+                echo "{$row->id} {$row->sku}: Pending\n";
+            } else {
+                echo "{$row->id} {$row->sku}: Reviewed by {$name}\n";
+            }
+        }
+        if ($next == null) { break; }
+        $cursor = $next;
+    }
+    return ExitStatus::Success;
 }
 
 if ($history) {
