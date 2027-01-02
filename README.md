@@ -40,6 +40,8 @@ An optional `reference` (`Option<String>`) can contain up to 64 Unicode code poi
 printf '%s' '{"reference":"PO-17","lines":[{"sku":"Coffee","units":2},{"sku":"Mint","units":3,"bin":null},{"sku":"Tea","units":1,"bin":"B-4"}],"supplier":{}}' | ./build/receipt-snapshot --allow-stdin
 ```
 
+When constructing a line in Kin, `new ReceiptLine('Coffee', 2)` leaves `bin` out of the JSON because its default is `Option::none()`. Passing `bin: Option::some(null)` writes an explicit `null`.
+
 `#[Count]` accepts 1–85 lines. Each needs a nonblank SKU of at most 64 Unicode code points and an integer `units` from 1 to 9,999. `#[MaxBytes(1048576)]` allows 1 MiB for `supplier`, including its delimiters. The entire input has a separate limit of 1 MiB plus 128 KiB.
 
 `Json::validate<Receipt>()` reports multiple field errors on stderr using zero-based line indexes. This command exits with status 1 and writes no snapshot:
@@ -267,6 +269,8 @@ Keep the origin, session name, namespace, version and CSRF key stable across com
 ## Cache a public stock summary
 
 [stock-summary](bin/stock-summary.kin) serves `GET /summary` on a separate loopback listener. It caches a `StockSummary` for two seconds across connections. The summary comes from the synthetic ledger and is the same for everyone. This listener has no session, cookie or database access.
+
+`#[MaxBytes(64)]` applies the catalog’s UTF-8 byte limit to each SKU in `reorder` and `aboveReserve`. The limit applies to the decoded value, so `é` and `\u00e9` each count as two bytes. The list as a whole can exceed 64 bytes.
 
 Use the `http` package setup above. From the Stock project root, run:
 

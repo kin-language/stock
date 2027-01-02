@@ -5,8 +5,8 @@ namespace App\Stock;
 final class StockSummary
 {
     public Int $units;
-    public List<String> $reorder;
-    public List<String> $aboveReserve;
+    #[MaxBytes(64)] public List<String> $reorder;
+    #[MaxBytes(64)] public List<String> $aboveReserve;
 
     public static function fromLedger(Ledger $book): StockSummary
     {
